@@ -21,6 +21,7 @@
 #include "ov_turns.h"
 #include "ov_nav.h"
 #include "ov_pages.h"
+#include "ov_profile.h"
 #include "ov_beep.h"
 #include "config.h"
 #include "ov_back.h"
@@ -567,9 +568,10 @@ static void ui_cb(lv_timer_t *t)
     nav_t n = s_nav;
     portEXIT_CRITICAL(&s_mux);
     bool ahead = n.state == OV_NAV_TURN && ov_nav_mode() != OV_NAV_OFF;   /* directions off: only the cell shows the turn */
+    const ov_profile_t *act = ov_profile(ov_profile_current());   /* may do without the card, the zoom; the tone and the way back stay */
     uint32_t now = lv_tick_get();
     bool close = ahead && n.dist_m <= SHOW_M && ride_mode() != RIDE_IDLE;   /* only during a ride */
-    mapview_turn_zoom(ahead && n.dist_m <= ZOOM_M);
+    mapview_turn_zoom(ahead && n.dist_m <= ZOOM_M && !(act && act->no_turn_zoom));
     if (ov_announce_step(&ann, close, n.at_m, n.dist_m, SOON_M, NEAR_M)) {
         brief_until = now + BRIEF_MS;
         if (!config_get()->turn_mute) ov_beep_alert(OV_TONE_START);   /* turn in sight, then at the turn */
@@ -579,7 +581,7 @@ static void ui_cb(lv_timer_t *t)
     bool show = !back && close && (!away || ann.near || (int32_t)(brief_until - now) > 0);
     bool dismissed = ov_dismiss_step(&s_turn_dismiss, ahead && ride_mode() != RIDE_IDLE, n.at_m, n.dist_m, SHOW_M + 30.0f,
                                      ann.stay ? SHOW_M : NEAR_M);   /* announced once: closed, it does not come back at 50 m */
-    show = show && !dismissed && !ui_turn_cell_visible();   /* the page has the turn in a cell of its own */
+    show = show && !dismissed && !(act && act->no_turn_card) && !ui_turn_cell_visible();   /* the page has the turn in a cell of its own */
     mapview_compass_low(show || (back && !s_back_dismissed));
     if (!show) {
         if (s_box) lv_obj_add_flag(s_box, LV_OBJ_FLAG_HIDDEN);

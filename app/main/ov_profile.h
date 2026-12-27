@@ -22,6 +22,9 @@ typedef struct {
     uint8_t pause_on, pause10;    /* automatic pause and its speed, km/h x 10 */
     uint16_t lap_m;               /* automatic lap, 0 = off */
     uint8_t bike;                 /* id of the bike used (ov_bikes), 0 = the first one */
+    /* one byte, 0 in the lists stored before it, where it was padding */
+    uint8_t no_turn_card : 1;     /* the card of the next turn does not open */
+    uint8_t no_turn_zoom : 1;     /* the map does not zoom in near a turn */
 } ov_profile_t;
 
 const char *ov_type_name(int type);
@@ -35,6 +38,8 @@ bool ov_profile_remove(int index);           /* false when it is the only one */
 void ov_profile_set_name(int index, const char *name);   /* NULL or "": the type's name again */
 bool ov_profile_set_shown(int index, bool shown);        /* false: the last one on Home stays */
 void ov_profile_set_bike(int index, int bike_id);
+void ov_profile_set_turn_card(int index, bool on);
+void ov_profile_set_turn_zoom(int index, bool on);
 void ov_profile_set_type(int index, int type);          /* the kind of route the way back is worked out for */
 void ov_profile_set_icon(int index, int icon);
 void ov_profile_set_color(int index, int color);

@@ -513,6 +513,8 @@ T("Tipo di percorso", "Route type", "Тип маршрута", "Tipo de ruta", "
 T("Le pagine di %s prendono il posto di queste.", "The pages of %s replace these.", "Страницы %s заменят эти.", "Las páginas de %s sustituyen a estas.", "Les pages de %s remplacent celles-ci.", "Die Seiten von %s ersetzen diese.", "Stránky aktivity %s nahradí tyto.")
 T("Sostituire le pagine?", "Replace the pages?", "Заменить страницы?", "¿Sustituir las páginas?", "Remplacer les pages ?", "Seiten ersetzen?", "Nahradit stránky?")
 T("Copia", "Copy", "Копировать", "Copiar", "Copier", "Kopieren", "Kopírovat")
+T("Schede di svolta", "Turn cards", "Карточки поворотов", "Fichas de giro", "Fiches de virage", "Abbiegekarten", "Karty odboček")
+T("Zoom alle svolte", "Zoom at turns", "Масштаб у поворотов", "Zoom en giros", "Zoom aux virages", "Zoom an Abbiegungen", "Zoom u odboček")
 T("Pagina salita", "Climb page", "Страница подъёма", "Página de subida", "Page montée", "Anstiegsseite", "Stránka stoupání")
 T("Modifica", "Edit", "Изменить", "Editar", "Modifier", "Ändern", "Upravit")
 T("Layout e dati", "Layout and data", "Макет и данные", "Diseño y datos", "Disposition et données", "Layout und Daten", "Rozložení a údaje")

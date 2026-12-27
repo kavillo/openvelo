@@ -4547,6 +4547,9 @@ static void act_bike_open_cb(lv_event_t *e) { lv_async_call(act_bike_open_async,
 
 static int s_cur_act;   /* activity whose settings page is open */
 
+static void turn_card_cb(lv_event_t *e) { ov_profile_set_turn_card(s_cur_act, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)); }
+static void turn_zoom_cb(lv_event_t *e) { ov_profile_set_turn_zoom(s_cur_act, lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)); }
+
 static void auto_pause_cb(lv_event_t *e)
 {
     const ov_profile_t *p = ov_profile(s_cur_act);
@@ -4746,6 +4749,8 @@ static void act_detail_build(lv_obj_t *root, int p)
     st_row(list, ST_LAPS | p << 8);
     val_row(list, "Pagine dati", NULL, "", pages_menu_cb, (void *)(intptr_t)p);
     val_row(list, "Pagina salita", NULL, "", climb_menu_cb, (void *)(intptr_t)p);
+    tog_row(list, "Schede di svolta", !a->no_turn_card, turn_card_cb, NULL);
+    tog_row(list, "Zoom alle svolte", !a->no_turn_zoom, turn_zoom_cb, NULL);
     val_row(list, "Tipo di percorso", NULL, ov_type_name(a->type), act_type_open_cb, (void *)(intptr_t)p);
     val_row(list, "Bici", NULL, ov_bike(ov_bikes_find(a->bike))->name, act_bike_open_cb, (void *)(intptr_t)p);
     if (many) end_button(list, B_RED, NULL, "Elimina", act_del_cb, (void *)(intptr_t)p);

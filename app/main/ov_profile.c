@@ -15,6 +15,7 @@ typedef struct {
 } blob_t;
 
 #define VERSION 2
+_Static_assert(sizeof(ov_profile_t) == 46, "another size would lose the stored activities");
 _Static_assert(OV_TYPES == CFG_ACTIVITIES, "app_cfg_t seeds one activity per type");
 
 static const char *const k_type_id[OV_TYPES] = { "road", "gravel", "mtb", "trekking" };
@@ -202,6 +203,20 @@ void ov_profile_set_bike(int index, int bike_id)
 {
     if (!ov_profile(index) || bike_id < 0 || bike_id > 255) return;
     s_b.p[index].bike = (uint8_t)bike_id;
+    save();
+}
+
+void ov_profile_set_turn_card(int index, bool on)
+{
+    if (!ov_profile(index)) return;
+    s_b.p[index].no_turn_card = !on;
+    save();
+}
+
+void ov_profile_set_turn_zoom(int index, bool on)
+{
+    if (!ov_profile(index)) return;
+    s_b.p[index].no_turn_zoom = !on;
     save();
 }
 

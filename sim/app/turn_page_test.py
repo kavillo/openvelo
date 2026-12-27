@@ -74,6 +74,9 @@ def then(raw): return e.blue(raw, 194, 220, 40, 64) > 0.4   # the smaller square
 def then_small(raw): return e.blue(raw, 86, 112, 48, 74) > 0.4   # the same on the card with the arrow only
 
 
+CARDS, ZOOM = (190, 212), (244, 266)                   # the rows of the switches "Turn cards" and "Zoom at turns" of the activity
+
+
 def never(s, what, test, frames):                      # a screen that must not come
     for _ in range(frames):
         if test(s.step()):
@@ -217,6 +220,56 @@ def off(s):                                            # directions off: the cel
     never(s, "a card with the directions off", card, 40)
 
 
+def switch_off(s, rows):                               # a switch of the activity, then a ride from the start of the route
+    e.open_activity(s)
+    s.drag(120, 280, 120, 150)                         # on to the two switches
+    s.shot_to("activity")
+    assert all(e.blue(s.step(), 190, 234, *r) > 0.2 for r in (CARDS, ZOOM)), "the switches are not on"
+    s.tap(210, sum(rows) // 2)
+    s.until("switched off", lambda r: e.blue(r, 190, 234, *rows) == 0)
+    s.key(2)                                           # the ride starts, the menus close
+    s.cmd("r")
+    s.wait(5)
+    s.quiet = s.tones()
+    s.cmd("v 40")
+
+
+def scale(raw):                                        # of the map: the end of its text, "100 m" is longer than "50 m"
+    x = [x for x in range(8, 70) if any(g.px(raw, x, y)[1] < 20 for y in range(233, 243))]
+    return (100 if x[-1] > 45 else 50) if x else 0
+
+
+def to_map(s):
+    for _ in range(3):
+        s.key(1)
+    s.until("the map at 100 m", lambda r: scale(r) == 100)
+
+
+def zoom(s):                                           # closer 100 m before the turn, then back
+    ride_pair(s, None)
+    to_map(s)
+    s.until("the card, 200 m before the turn", card, 300)
+    assert scale(s.step()) == 100, "too early"
+    s.until("50 m near the turn", lambda r: card(r) and scale(r) == 50, 300)
+    s.shot_to("near")
+    s.until("100 m after the turn", lambda r: scale(r) == 100, 300)
+
+
+def no_zoom(s):                                        # switched off in the activity: the card comes, the scale stays
+    switch_off(s, ZOOM)
+    to_map(s)
+    s.until("the card at the turn", lambda r: s.tones() - s.quiet == 2 and card(r), 400)
+    s.shot_to("near")
+    never(s, "another scale", lambda r: scale(r) != 100, 60)
+
+
+def no_card(s):                                        # switched off in the activity: the tones stay, the card does not come
+    switch_off(s, CARDS)
+    for n in (1, 2):                                   # in sight of the turn, and at the turn
+        s.until("tone %d" % n, lambda r: s.tones() - s.quiet == n, 400)
+        never(s, "the card switched off in the activity", card, 15)
+
+
 def messages(s):                                       # no satellites, then the turn again; after the last turn nothing is ahead
     ride(s)
     s.cmd("g 1")
@@ -260,5 +313,5 @@ OUT = g.APP                                            # pictures to look at: bu
 
 if __name__ == "__main__":
     bad = []
-    g.together(run, [(c,) for c in (on, brief, pair, pair_small, pair_tap, soon_tap, chain, off, messages, backwards)], bad)
+    g.together(run, [(c,) for c in (on, brief, pair, pair_small, pair_tap, soon_tap, chain, off, no_card, zoom, no_zoom, messages, backwards)], bad)
     sys.exit("\n".join(bad) if bad else 0)

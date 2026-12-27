@@ -71,6 +71,8 @@ int main(void)
 
     c->language = LANG_DE;                      /* set before the store is there */
     ov_profile_set_name(2, "Bosco");
+    ov_profile_set_turn_card(2, false);
+    ov_profile_set_turn_zoom(1, false);
     ov_profile_select(1);
     ov_bikes_set_name(0, "Rossa");
     ov_bikes_set_size(0, 2200, 85);
@@ -99,6 +101,8 @@ int main(void)
     assert(!config_first_boot());
     assert(c->language == LANG_DE && c->lap_len_m == 3000);
     assert(ov_profile_current() == 1 && !strcmp(ov_profile(2)->name, "Bosco"));
+    assert(ov_profile(2)->no_turn_card && !ov_profile(0)->no_turn_card && !ov_profile(1)->no_turn_card);
+    assert(ov_profile(1)->no_turn_zoom && !ov_profile(0)->no_turn_zoom && !ov_profile(2)->no_turn_zoom);
     assert(!memcmp(c->page, mine, sizeof mine));
     assert(!ov_actpages_load(ov_profile(0)->id, got));   /* the others keep the factory pages */
     ov_profile_select(0);

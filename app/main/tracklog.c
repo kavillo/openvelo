@@ -1,6 +1,6 @@
 /* Origin: HighwayStar/c606-oss @ ec9f1ee6ef88bda847091ef94180399831e63f87, main/tracklog.c
  * Copyright (C) Vitalii Tomin (HighwayStar) and contributors. GPL-3.0-or-later.
- * Modified by openvelo (rides in openvelo/rides, interrupted ride recovery, summer time, ascent for the data pages); see UPSTREAM.md. */
+ * Modified by openvelo (rides in openvelo/rides, interrupted ride recovery, summer time, ascent, descent and elevation of the ride for the data pages); see UPSTREAM.md. */
 /*
  * Ride recorder: a standard FIT activity file.
  *
@@ -32,6 +32,7 @@
 #include "tracklog.h"
 #include "fit.h"
 #include "ov_recover.h"
+#include "ov_ridden.h"
 #include "utc.h"
 #include "gps.h"
 #include "ant.h"
@@ -287,7 +288,7 @@ static uint32_t s_records, s_unsynced;
 static uint32_t s_laps_written;
 static int32_t s_last_lat = FIT_INV_S32, s_last_lon = FIT_INV_S32;
 static acc_t s_lap, s_session;
-static volatile int s_ascent_m = -1;   /* openvelo: s_session.ascent, readable without s_lock */
+static volatile int s_ascent_m = -1, s_descent_m = -1;   /* openvelo: s_session.ascent and .descent, readable without s_lock */
 
 /* Slope: altitude over the last GRADE_WINDOW records (barometric when the
  * nRF's pressure is live - GPS altitude is too noisy for a slope over a few
@@ -295,11 +296,12 @@ static volatile int s_ascent_m = -1;   /* openvelo: s_session.ascent, readable w
 static struct { float dist_m, alt_m; bool valid; } s_grade_ring[GRADE_WINDOW];
 static uint32_t s_grade_n;
 
-static bool grade_altitude(const gps_fix_t *g, bool gps_ok, float *alt)
+static bool grade_altitude(const gps_fix_t *g, bool gps_ok, float *alt, bool *baro)
 {
     stat_values_t p;
     stats_get(STAT_PRESSURE, &p);
-    if (p.valid && p.live && p.cur > 300 && p.cur < 1100) {
+    *baro = p.valid && p.live && p.cur > 300 && p.cur < 1100;
+    if (*baro) {
         *alt = 44330.0f * (1.0f - powf(p.cur / 1013.25f, 0.1903f));   /* ISA, relative use only */
         return true;
     }
@@ -622,7 +624,8 @@ static void write_record(uint32_t ts)
     bool wheel = ant_live(ANT_DEV_SPEED, ANT_DEV_SPD_CAD);
     float speed_ms = wheel ? a.speed_kmh / 3.6f : gps_ok ? g.speed_kmh / 3.6f : -1;
     float dist_m = trip_distance_m(), grade_alt = 0, grade_pct = 0;
-    bool grade_alt_ok = grade_altitude(&g, gps_ok, &grade_alt);
+    bool baro, grade_alt_ok = grade_altitude(&g, gps_ok, &grade_alt, &baro);
+    if (grade_alt_ok) ov_ridden_add(dist_m, grade_alt, baro);   /* openvelo: the elevation cell */
     bool grade_ok = grade_update(dist_m, grade_alt, grade_alt_ok, &grade_pct);
 
     record_t r = {
@@ -646,7 +649,10 @@ static void write_record(uint32_t ts)
     }
     acc_add(&s_lap, &r, speed_ms, g.alt_m, gps_ok, grade_alt, grade_alt_ok);
     acc_add(&s_session, &r, speed_ms, g.alt_m, gps_ok, grade_alt, grade_alt_ok);
-    if (s_session.alt_n) s_ascent_m = (int)(s_session.ascent + 0.5f);
+    if (s_session.alt_n) {
+        s_ascent_m = (int)(s_session.ascent + 0.5f);
+        s_descent_m = (int)(s_session.descent + 0.5f);
+    }
     s_records++;
     s_last_ts = ts;
     /* fatfs buffers in RAM; push to the card now and then */
@@ -702,7 +708,8 @@ esp_err_t tracklog_start(void)
         xSemaphoreGive(s_lock);
         return ESP_OK;
     }
-    s_ascent_m = -1;   /* openvelo: not the climb of the ride before, also when this one cannot be recorded */
+    s_ascent_m = s_descent_m = -1;   /* openvelo: not the climb of the ride before, also when this one cannot be recorded */
+    ov_ridden_reset();
     if (!sdcard_info()->mounted) {
         xSemaphoreGive(s_lock);
         return ESP_ERR_INVALID_STATE;
@@ -763,6 +770,7 @@ void tracklog_stop(void)
 }
 
 int tracklog_ascent_m(void) { return s_ascent_m; }
+int tracklog_descent_m(void) { return s_descent_m; }
 
 bool tracklog_discard(void)
 {

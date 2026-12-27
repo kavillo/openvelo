@@ -14,5 +14,10 @@ lv_obj_t *ov_ride_climbprof_create(lv_obj_t *parent, int x, int y, int w, int h)
 void ov_ride_climbprof_update(lv_obj_t *obj);
 lv_obj_t *ov_ride_routeprof_create(lv_obj_t *parent, int x, int y, int w, int h);   /* the whole route (FIELD_ROUTE_PROFILE) */
 void ov_ride_routeprof_update(lv_obj_t *obj);
+/* The followed route for a profile and the metres ridden along it; NULL off it, without one or without a position: `*why` is the
+ * message (Italian). `*gen` changes with the route and its climbs. */
+const ov_track_t *ov_ride_profile_track(float *along_m, const char **why, uint32_t *gen);
+bool ov_ride_has_route(void);
+bool ov_ride_backwards(void);    /* on the route the other way */
 bool ov_ride_has_climbs(void);   /* the loaded route has climbs (and they are not switched off) */
 int ov_ride_climb_near(float within_m);   /* the climb ahead or going on (see ov_climb_near), OV_CLIMBAUTO_NONE = none or on the route the other way, OV_CLIMBAUTO_OFF = off the route */

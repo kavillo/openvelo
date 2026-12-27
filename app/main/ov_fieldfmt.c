@@ -22,6 +22,7 @@ static const struct { field_id_t id; grid_mask_t mask; uint8_t pref; bool unique
     { FIELD_HR_GRAPH,      FMT_PROF,  GRID_2x2, false },
     { FIELD_PWR_GRAPH,     FMT_PROF,  GRID_2x2, false },
     { FIELD_SPEED_GRAPH,   FMT_PROF,  GRID_2x2, false },
+    { FIELD_ELEVATION,     FMT_PROF,  GRID_2x2, true },
 };
 #define N_SPECIAL ((int)(sizeof k_special / sizeof k_special[0]))
 

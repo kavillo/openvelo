@@ -144,6 +144,17 @@ void ov_ride_climbprof_update(lv_obj_t *obj)
     ov_climbprof_update(obj, t, s_climb_gen, ov_climb_at(along, t != NULL), why);
 }
 
+const ov_track_t *ov_ride_profile_track(float *along_m, const char **why, uint32_t *gen)
+{
+    styles_ready();
+    ov_style_set_night(theme_current() == THEME_DARK);
+    const ov_track_t *t = profile_track(along_m, why);
+    *gen = s_climb_gen;
+    return t;
+}
+bool ov_ride_has_route(void) { climb_sync(); return ov_climb_track() != NULL; }
+bool ov_ride_backwards(void) { return route_backwards(); }
+
 /* the route profile cell of a data page (FIELD_ROUTE_PROFILE) */
 lv_obj_t *ov_ride_routeprof_create(lv_obj_t *parent, int x, int y, int w, int h)
 {

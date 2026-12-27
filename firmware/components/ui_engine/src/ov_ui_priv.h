@@ -23,6 +23,9 @@ int ov_ui_hour(int hour);    /* 24 h to what the clock setting shows */
 
 lv_obj_t *ov_box(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *ov_label(lv_obj_t *parent, const lv_font_t *font, lv_style_t *color, const char *text);
+/* The line on top of `n` profile columns of 2 px and the rider's dot at column `done`; `lo` is the height of the foot, `room` the
+ * pixels `span` stands for. Returns the y of the dot. */
+int ov_prof_line_draw(lv_layer_t *layer, const lv_area_t *a, const int32_t *ele, int n, int done, int32_t lo, double span, int room);
 
 /* mini menu (ov_mini.c); the callback decides whether to close it */
 typedef enum { OV_MINI_HOME, OV_MINI_ROUTES, OV_MINI_RESUME, OV_MINI_STOP, OV_MINI_COUNT } ov_mini_item_t;

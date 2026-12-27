@@ -50,6 +50,11 @@ static bool s_alone;
 lv_obj_t *ov_turncell_create(lv_obj_t *parent, int w, int h, bool alone) { (void)w; (void)h; s_alone = alone; return lv_obj_create(parent); }
 void ov_turncell_update(lv_obj_t *o) { (void)o; s_turns++; }
 
+static int s_taps, s_elevs;
+lv_obj_t *ov_elevcell_create(lv_obj_t *parent, int w, int h) { (void)w; (void)h; return lv_obj_create(parent); }
+void ov_elevcell_update(lv_obj_t *o) { (void)o; s_elevs++; }
+void ov_elevcell_tap(lv_obj_t *o) { (void)o; s_taps++; }
+
 static int s_bad;
 #define CHECK(c) do { if (!(c)) { s_bad++; printf("line %d: %s\n", __LINE__, #c); } } while (0)
 static bool shows(lv_obj_t *label, const char *text) { return !strcmp(lv_label_get_text(label), text); }
@@ -156,6 +161,20 @@ int main(void)
     CHECK(s_alone);
     datapage_delete(&dp);
     CHECK(!datapage_has_turn(&dp));
+
+    /* the elevation: a tap in a ride is for the cell, in the editor for the editor */
+    static const page_cfg_t elev = { 1, 2, { { FIELD_ELEVATION, 0, 0, GRID_2x2 }, { FIELD_STAT(STAT_HR, AGG_CUR), 0, 2, GRID_2x1 } } };
+    datapage_set_edit(&dp, false);
+    datapage_build(&dp, lv_screen_active(), &elev, 0, 28, 240, 292);
+    CHECK(dp.cell[0].elev && !dp.cell[0].val && !dp.cell[1].elev && s_elevs == 1);
+    lv_obj_send_event(dp.cell[0].box, LV_EVENT_CLICKED, NULL);
+    lv_obj_send_event(dp.cell[1].box, LV_EVENT_CLICKED, NULL);
+    CHECK(s_taps == 1);
+    datapage_set_edit(&dp, true);
+    datapage_build(&dp, lv_screen_active(), &elev, 0, 0, 240, 248);
+    lv_obj_send_event(dp.cell[0].box, LV_EVENT_CLICKED, NULL);
+    CHECK(s_taps == 1);
+    datapage_delete(&dp);
 
     if (!s_bad) printf("test_datapage: ok\n");
     return s_bad != 0;

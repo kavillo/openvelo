@@ -75,6 +75,7 @@ enum {
     FIELD_HR_GRAPH,        /* openvelo: the cell draws the last 18 minutes (ov_graph.c); as a text, the live value */
     FIELD_PWR_GRAPH,
     FIELD_SPEED_GRAPH,
+    FIELD_ELEVATION,       /* openvelo: not a value: the elevation of the route or of the ride so far, a tap changes the view (ov_elevcell.c) */
     FIELD_COUNT
 };
 

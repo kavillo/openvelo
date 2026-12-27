@@ -20,6 +20,7 @@
 #include "shifting.h"
 #include "stats.h"
 #include "tracklog.h"
+#include "ov_ridden.h"
 #include "trip.h"
 #include "utc.h"
 
@@ -95,15 +96,16 @@ static void at(float alt) { s_alt = alt; s_us += 1000000; tracklog_tick(); }
 
 int main(void)
 {
-    assert(tracklog_ascent_m() == -1);                     /* no ride yet */
+    assert(tracklog_ascent_m() == -1 && tracklog_descent_m() == -1);   /* no ride yet */
+    float ridden_m;
     s_fix = false;
     assert(tracklog_start() == ESP_OK);
     at(100); assert(tracklog_ascent_m() == -1);            /* a ride without an altitude */
     s_fix = true;
-    at(100); assert(tracklog_ascent_m() == 0);
+    at(100); assert(tracklog_ascent_m() == 0 && tracklog_descent_m() == 0 && ov_ridden_last(&ridden_m, NULL));   /* also for the elevation cell */
     at(103); assert(tracklog_ascent_m() == 0);             /* less than the noise */
     at(110); assert(tracklog_ascent_m() == 10);
-    at(90);  assert(tracklog_ascent_m() == 10);            /* going down takes nothing away */
+    at(90);  assert(tracklog_ascent_m() == 10 && tracklog_descent_m() == 20);   /* going down takes nothing away */
     at(120); assert(tracklog_ascent_m() == 40);
     s_fix = false;
     at(500); assert(tracklog_ascent_m() == 40);            /* no satellites: the last value stays */
@@ -112,7 +114,7 @@ int main(void)
     tracklog_stop(); assert(tracklog_ascent_m() == 40);    /* for the summary */
 
     s_clock = false;                                       /* the next ride waits for the clock: not the old climb */
-    assert(tracklog_start() == ESP_OK && tracklog_ascent_m() == -1);
+    assert(tracklog_start() == ESP_OK && tracklog_ascent_m() == -1 && tracklog_descent_m() == -1 && !ov_ridden_last(&ridden_m, NULL));
     s_clock = s_fix = true;
     at(200); at(230); assert(tracklog_ascent_m() == 30);
     tracklog_stop();

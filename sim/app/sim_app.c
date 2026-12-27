@@ -50,6 +50,7 @@
 #include "sun.h"
 #include "theme.h"
 #include "tracklog.h"
+#include "ov_ridden.h"
 #include "trail.h"
 #include "trip.h"
 #include "ui.h"
@@ -311,12 +312,24 @@ int nrf_link_send_ctrl(uint8_t type, uint8_t grp, uint8_t id, uint8_t val)
 }
 
 static bool s_rec;
-esp_err_t tracklog_start(void) { s_rec = true; return ESP_OK; }
+/* the ride so far: climb and descent as tracklog.c. Without the elevations of the track (OV_SIM_ELE) a made up climb */
+static bool s_hills;
+static float s_ref = NAN, s_asc, s_desc;
+esp_err_t tracklog_start(void) { s_rec = true; ov_ridden_reset(); s_ref = NAN; s_asc = s_desc = 0; return ESP_OK; }
+static void ridden(float alt)
+{
+    if (!ride_recording()) return;
+    ov_ridden_add(trip_distance_m(), alt, true);
+    if (isnan(s_ref)) s_ref = alt;
+    if (alt - s_ref >= 5) { s_asc += alt - s_ref; s_ref = alt; }
+    else if (s_ref - alt >= 5) { s_desc += s_ref - alt; s_ref = alt; }
+}
 void tracklog_pause(void) {}
 void tracklog_resume(void) {}
 void tracklog_stop(void) { s_rec = false; }
 bool tracklog_discard(void) { return true; }
-int tracklog_ascent_m(void) { return 612; }
+int tracklog_ascent_m(void) { return s_hills ? (int)(s_asc + 0.5f) : 612; }
+int tracklog_descent_m(void) { return s_hills ? (int)(s_desc + 0.5f) : 598; }
 bool tracklog_active(void) { return s_rec; }
 const char *tracklog_filename(void) { return ""; }
 
@@ -403,7 +416,7 @@ static void key_cmd(uint8_t k, int how)
 
 /* ---- the simulated ride ----------------------------------------------------- */
 #define TRACK_MAX 4000
-static double s_lat[TRACK_MAX], s_lon[TRACK_MAX];
+static double s_lat[TRACK_MAX], s_lon[TRACK_MAX], s_ele[TRACK_MAX];
 static int s_n, s_seg;
 static double s_in_seg, s_kmh = 18;
 
@@ -431,7 +444,7 @@ static void ride_step(double dt)
     s_fix = (gps_fix_t){ .valid = true, .fix_quality = 1, .sats_used = 11, .sats_in_view = 20, .hdop = 0.9f,
                          .lat = s_lat[i] + t * (s_lat[i + 1] - s_lat[i]), .lon = s_lon[i] + t * (s_lon[i + 1] - s_lon[i]),
                          .course_deg = (float)fmod(atan2((s_lon[i + 1] - s_lon[i]) * cos(s_lat[i] * M_PI / 180), s_lat[i + 1] - s_lat[i]) * 180 / M_PI + 360, 360),
-                         .alt_m = 150, .speed_kmh = (float)kmh, .hh = u.tm_hour, .mm = u.tm_min, .ss = u.tm_sec,
+                         .alt_m = (float)(s_ele[i] + t * (s_ele[i + 1] - s_ele[i])), .speed_kmh = (float)kmh, .hh = u.tm_hour, .mm = u.tm_min, .ss = u.tm_sec,
                          .day = u.tm_mday, .mon = u.tm_mon + 1, .year = u.tm_year % 100,
                          .sentences = 1, .last_rx_ms = now_ms() };
     if (s_gps_off) { s_fix.valid = false; s_fix.fix_quality = 0; s_fix.sats_used = 0; s_fix.sats_in_view = 3; s_fix.baud = 9600; }
@@ -444,6 +457,7 @@ static void ride_step(double dt)
     if (fix.valid) route_track(fix.lat, fix.lon, fix.course_deg, fix.speed_kmh);   /* as main.c */
     if (ride_recording()) trail_add(fix.lat, fix.lon);
     trip_gps(&fix);
+    if (fix.valid) ridden(fix.alt_m);
     mapview_set_position(fix.lat, fix.lon, true);
     ride_speed(fix.speed_kmh, true);
     mapview_update_speed(fix.speed_kmh, true);
@@ -572,6 +586,10 @@ int main(int argc, char **argv)
     s_card = argv[1];
     FILE *f = __real_fopen(argv[2], "r");
     while (f && s_n < TRACK_MAX && fscanf(f, "%lf %lf", &s_lat[s_n], &s_lon[s_n]) == 2) s_n++;
+    for (int i = 0; i < TRACK_MAX; i++) s_ele[i] = 150;
+    FILE *h = getenv("OV_SIM_ELE") ? __real_fopen(getenv("OV_SIM_ELE"), "r") : NULL;   /* a file with one elevation for each point */
+    for (int i = 0; h && i < s_n && fscanf(h, "%lf", &s_ele[i]) == 1; i++) s_hills = true;
+    if (h) fclose(h);
     if (s_n < 2) { fprintf(stderr, "no track\n"); return 1; }
     fclose(f);
 

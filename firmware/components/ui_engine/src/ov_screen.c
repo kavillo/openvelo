@@ -360,7 +360,7 @@ static double cprof_grade(const cprof_t *p, int i0, int i1)
 static void prof_ext_cb(lv_event_t *e) { lv_event_set_ext_draw_size(e, 6); }
 
 /* the line on top of the `n` columns and the rider at column `done`; returns the y of the dot */
-static int prof_line_draw(lv_layer_t *layer, const lv_area_t *a, const int32_t *ele, int n, int done, int32_t lo, double span, int room)
+int ov_prof_line_draw(lv_layer_t *layer, const lv_area_t *a, const int32_t *ele, int n, int done, int32_t lo, double span, int room)
 {
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
@@ -406,7 +406,7 @@ static void cprof_draw_cb(lv_event_t *e)
         lv_area_t col = { a.x1 + 2 * i, a.y2 - h + 1, a.x1 + 2 * i + 1, a.y2 };
         lv_draw_rect(layer, &dsc, &col);
     }
-    int x = a.x1 + 2 * p->done, y = prof_line_draw(layer, &a, p->ele, p->n, p->done, lo, span, room);
+    int x = a.x1 + 2 * p->done, y = ov_prof_line_draw(layer, &a, p->ele, p->n, p->done, lo, span, room);
     if (p->summary || !p->have_grade || lv_area_get_height(&a) < 70) return;
     char txt[16];
     snprintf(txt, sizeof txt, "%.1f%%", p->grade);
@@ -631,7 +631,7 @@ static void rprof_draw_cb(lv_event_t *e)
         lv_area_t col = { a.x1 + 2 * i, a.y2 - h + 1, a.x1 + 2 * i + 1, a.y2 };
         lv_draw_rect(layer, &dsc, &col);
     }
-    prof_line_draw(layer, &a, p->ele, p->n, p->done, lo, span, room);
+    ov_prof_line_draw(layer, &a, p->ele, p->n, p->done, lo, span, room);
 }
 
 lv_obj_t *ov_routeprof_create(lv_obj_t *parent, int x, int y, int w, int h, const char *title)

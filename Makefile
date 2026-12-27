@@ -31,8 +31,8 @@ up_srcs_test_map_zoom   := firmware/components/geo/src/map_zoom.c
 up_srcs_test_map_header := firmware/components/geo/src/map_header.c
 
 # make route-test  .ovroute generator, C reader and GPX fallback against each other, live climb replays (part of `make test`)
-.PHONY: models-fit-test cell-test theme-zone-test datapage-test climbprof-test routeprof-test zonebar-test graph-test turncell-test turn-page-test graph-page-test laps-page-test keys-page-test backwards-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test sensors-page-test pause-settings-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
-test: $(addprefix $(BUILD)/,$(TESTS) $(UP_TESTS)) route-test slot-test store-test climb-c-test climb-app-test towns-test upload-test turns-test back-test router-test recover-test bikes-test sensors-test autobl-test actpages-test config-test first-store-test climbpage-test grid-test fieldfmt-test beep-test boot-test keys-test season-test climbauto-test eta-test hist-test ride-time-test trip-test tracklog-test clock-test totcache-test notify-test notify-wire-test blebond-test ancs-test ble-test conn-test net-test netkeep-test autosync-test newver-test agnss-test autosync-esp-test gps-aid-test utc-test radio-test size-test scan-test track-test elev-test fit-test fitread-test
+.PHONY: models-fit-test cell-test theme-zone-test datapage-test climbprof-test routeprof-test zonebar-test graph-test elevcell-test turncell-test turn-page-test graph-page-test elevation-page-test laps-page-test keys-page-test backwards-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test sensors-page-test pause-settings-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
+test: $(addprefix $(BUILD)/,$(TESTS) $(UP_TESTS)) route-test slot-test store-test climb-c-test climb-app-test towns-test upload-test turns-test back-test router-test recover-test bikes-test sensors-test autobl-test actpages-test config-test first-store-test climbpage-test grid-test fieldfmt-test beep-test boot-test keys-test season-test climbauto-test eta-test hist-test ridden-test ride-time-test trip-test tracklog-test clock-test totcache-test notify-test notify-wire-test blebond-test ancs-test ble-test conn-test net-test netkeep-test autosync-test newver-test agnss-test autosync-esp-test gps-aid-test utc-test radio-test size-test scan-test track-test elev-test fit-test fitread-test
 	@set -e; for t in $(TESTS) $(UP_TESTS); do $(BUILD)/$$t; done
 
 $(BUILD)/ovdump: test/nav/ovdump.c $(LIB_SRCS) $(HDRS) | $(BUILD)
@@ -226,6 +226,12 @@ $(BUILD)/test_ov_hist: test/app/test_ov_hist.c app/main/ov_hist.c app/main/ov_hi
 $(BUILD)/test_fields: test/app/test_fields.c test/app/lvstub/lvgl.h app/main/fields.c app/main/fields.h app/main/ov_hist.h | $(BUILD)
 	$(CC) -Iapp/main -Isim/app/shim -Itest/app/lvstub $(CFLAGS) -D_GNU_SOURCE -no-pie -Wl,--unresolved-symbols=ignore-all -o $@ test/app/test_fields.c app/main/fields.c -lm
 
+$(BUILD)/test_ov_ridden: test/app/test_ov_ridden.c app/main/ov_ridden.c app/main/ov_ridden.h | $(BUILD)
+	$(CC) -Iapp/main -Isim/app/shim $(CFLAGS) -D_GNU_SOURCE -o $@ test/app/test_ov_ridden.c app/main/ov_ridden.c -lm
+
+ridden-test: $(BUILD)/test_ov_ridden
+	$(BUILD)/test_ov_ridden
+
 hist-test: $(BUILD)/test_ov_hist $(BUILD)/test_fields
 	$(BUILD)/test_ov_hist
 	$(BUILD)/test_fields
@@ -242,8 +248,8 @@ $(BUILD)/test_trip: test/app/test_trip.c app/main/trip.c app/main/trip.h | $(BUI
 trip-test: $(BUILD)/test_trip
 	$(BUILD)/test_trip
 
-$(BUILD)/test_tracklog: test/app/test_tracklog.c app/main/tracklog.c app/main/tracklog.h app/main/ov_recover.c app/main/ov_recover.h test/app/stub/esp_mac.h | $(BUILD)
-	$(CC) -Itest/app/stub -Iapp/main -Isim/app/shim $(CFLAGS) -Wno-stringop-truncation -o $@ test/app/test_tracklog.c app/main/tracklog.c app/main/ov_recover.c -lm
+$(BUILD)/test_tracklog: test/app/test_tracklog.c app/main/ov_ridden.c app/main/ov_ridden.h app/main/tracklog.c app/main/tracklog.h app/main/ov_recover.c app/main/ov_recover.h test/app/stub/esp_mac.h | $(BUILD)
+	$(CC) -Itest/app/stub -Iapp/main -Isim/app/shim $(CFLAGS) -Wno-stringop-truncation -o $@ test/app/test_tracklog.c app/main/tracklog.c app/main/ov_recover.c app/main/ov_ridden.c -lm
 
 tracklog-test: $(BUILD)/test_tracklog
 	$(BUILD)/test_tracklog
@@ -345,6 +351,11 @@ climbauto-page-test:
 graph-page-test:
 	sh sim/app/build.sh
 	python3 -B sim/app/graph_page_test.py
+
+# the elevation cell with and without a route, its views, a swipe over it, in the firmware simulator (about a minute; needs the same as phone-page-test)
+elevation-page-test:
+	sh sim/app/build.sh
+	python3 -B sim/app/elevation_page_test.py
 
 # two shifters of two bikes: the activity offered after power on, in the firmware simulator (about a minute; needs the same as phone-page-test)
 sensors-page-test:
@@ -617,6 +628,13 @@ graph-test: | $(BUILD)
 	$(CC) -std=gnu11 -O1 -g -Wall $(SIMSAN) -D_GNU_SOURCE -DLV_CONF_INCLUDE_SIMPLE -I$(APPSIM) -Isim/app/shim -Isim/shim -Iapp/main $(addprefix -I,$(wildcard firmware/components/*/include)) -isystem build/deps/lvgl -o $(BUILD)/test_graph test/app/test_graph.c $(GR_OBJS) $(APPSIM)/liblvgl.a -lm
 	$(BUILD)/test_graph $(GRAPH_PICTURES)
 
+# The elevation cell: texts in all languages, views, dot, when it reads the route again. Uses the simulator build, not part of `make check`.
+EL_OBJS := $(addprefix $(APPSIM)/obj/,ov_elevcell.o ov_ridden.o ov_cell.o theme.o ov_tr.o) $(filter-out %/theme.o %/ov_tr.o,$(CP_OBJS))
+elevcell-test: | $(BUILD)
+	O=$(APPSIM) EXTRA="$(SIMSAN)" sh sim/app/build.sh
+	$(CC) -std=gnu11 -O1 -g -Wall $(SIMSAN) -D_GNU_SOURCE -DLV_CONF_INCLUDE_SIMPLE -I$(APPSIM) -Isim/app/shim -Isim/shim -Iapp/main -Ifirmware/components/ui_engine/src $(addprefix -I,$(wildcard firmware/components/*/include)) -isystem build/deps/lvgl -o $(BUILD)/test_elevcell test/app/test_elevcell.c $(EL_OBJS) $(APPSIM)/liblvgl.a -lm
+	$(BUILD)/test_elevcell
+
 # The next turn cell: messages, arrow, distance, long names, all languages. Uses the simulator build, not part of `make check`.
 TC_OBJS := $(addprefix $(APPSIM)/obj/,ov_turncell.o ov_cell.o ov_tr.o theme.o ov_theme.o l10n.o ui_fonts.o ov_fonts.o font_*.o)
 turncell-test: | $(BUILD)
@@ -728,7 +746,7 @@ SAN_IMAGE ?= localhost/openvelo-san
 san:
 	podman build --build-arg IDF_IMAGE=$(IDF_IMAGE) -t $(SAN_IMAGE) tools/san
 	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) test gen-check SAN=1 BUILD=build/san
-	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) datapage-test climbprof-test routeprof-test zonebar-test graph-test turncell-test SAN=1 BUILD=build/san APPSIM=build/san/appsim
+	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) datapage-test climbprof-test routeprof-test zonebar-test graph-test elevcell-test turncell-test SAN=1 BUILD=build/san APPSIM=build/san/appsim
 	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) tsan SAN=0 BUILD=build/tsan
 
 budget:

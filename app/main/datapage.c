@@ -10,12 +10,24 @@
 #include "ui_fonts.h"
 #include "l10n.h"
 #include "ov_cell.h"
+#include "ov_elevcell.h"
 #include "ov_graph.h"
 #include "ov_grid.h"
 #include "ov_turncell.h"
 #include "ov_zonebar.h"
 
 #define C_HL (theme_colors()->sel)
+
+/* openvelo: a tap on the elevation in a ride: the next view. A finger that moved is a drag, also when it is too short for a swipe. */
+#define TAP_MOVE 20
+static void elev_tap_cb(lv_event_t *e)
+{
+    static lv_point_t down;
+    lv_point_t p = { 0, 0 };
+    if (lv_indev_active()) lv_indev_get_point(lv_indev_active(), &p);
+    if (lv_event_get_code(e) == LV_EVENT_PRESSED) down = p;
+    else if (LV_ABS(p.x - down.x) <= TAP_MOVE && LV_ABS(p.y - down.y) <= TAP_MOVE) ov_elevcell_tap(lv_event_get_user_data(e));
+}
 
 static void cell_click_cb(lv_event_t *e)
 {
@@ -190,6 +202,14 @@ void datapage_build(datapage_t *dp, lv_obj_t *parent, const page_cfg_t *cfg, int
             dp->cell[i].graph = ov_graph_create(box, f, cw, ch);
             continue;
         }
+        if (f == FIELD_ELEVATION) {   /* openvelo: the elevation of the route or of the ride so far */
+            dp->cell[i].elev = ov_elevcell_create(box, cw, ch);
+            if (!dp->edit) {
+                lv_obj_add_event_cb(box, elev_tap_cb, LV_EVENT_PRESSED, dp->cell[i].elev);
+                lv_obj_add_event_cb(box, elev_tap_cb, LV_EVENT_CLICKED, dp->cell[i].elev);
+            }
+            continue;
+        }
         lv_obj_t *n = lv_label_create(box);
         lv_obj_set_style_text_font(n, ui_font(&lv_font_montserrat_12), 0);
         lv_obj_add_style(n, &theme_st_muted, 0);
@@ -226,6 +246,7 @@ void datapage_refresh(datapage_t *dp)
         if (dp->cell[i].zones) ov_zonebar_update(dp->cell[i].zones);
         if (dp->cell[i].turn) ov_turncell_update(dp->cell[i].turn);
         if (dp->cell[i].graph) ov_graph_update(dp->cell[i].graph);
+        if (dp->cell[i].elev) ov_elevcell_update(dp->cell[i].elev);
         if (!dp->cell[i].val) continue;
         field_id_t f = dp->cfg->w[i].field;
         field_value(f, buf, sizeof buf);

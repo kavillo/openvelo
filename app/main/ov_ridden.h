@@ -1,10 +1,10 @@
 /* openvelo: the elevation of the ride so far against the distance ridden, for the elevation cell (ov_elevcell.c).
- * Plain C, fixed memory: the last 5 km every 10 m, the whole ride in at most 512 points. SPDX-License-Identifier: GPL-3.0-or-later */
+ * Plain C, fixed memory: the last 2 km every 5 m, the whole ride in at most 512 points. SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
-#define OV_RIDDEN_FINE_M 5000   /* this much of the end is kept every 10 m */
+#define OV_RIDDEN_FINE_M 2000   /* this much of the end is kept every 5 m; more than a mile */
 
 void ov_ridden_reset(void);     /* a new ride */
 /* One altitude `dist_m` metres after the start; the distance never goes back in a ride. `baro`: from the air pressure, else from

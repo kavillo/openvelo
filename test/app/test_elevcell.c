@@ -122,7 +122,7 @@ int main(void)
             for (int v = 0; v < 3; v++) {
                 lv_refr_now(d);
                 if (!shows(name, tr("Elevation"))) { s_bad++; printf("cut, %s: %s | %s\n", l10n_name((language_t)lang), lv_label_get_text(name), lv_label_get_text(what)); }
-                CHECK(right(name) < lv_obj_get_x(what) && right(what) <= 240 - CELL_PAD_H && lv_obj_get_x(what) > 100);
+                CHECK(right(name) < lv_obj_get_x(what) && right(what) <= 240 - CELL_PAD_H && lv_obj_get_x(what) > 90);
                 CHECK(right(up) + 20 < lv_obj_get_x(down) && right(down) <= 240 - CELL_PAD_H && lv_obj_get_y(up) + lv_obj_get_height(up) <= h);
                 ov_elevcell_tap(o);
             }
@@ -166,10 +166,10 @@ int main(void)
         CHECK(s_flushed && !s_asked && dot(30, base) == 54);   /* the dot moves, the route is not read again */
         CHECK(s_screen[base][12 + 2 * 10] != rgb(ov_palette()->grade[2]));   /* ridden: faded */
 
-        /* the next 5 km: the dot a tenth from the left; near the end it goes on to the right edge */
+        /* the next km: the dot a tenth from the left; near the end it goes on to the right edge */
         ov_elevcell_tap(o);
         lv_refr_now(d);
-        CHECK(s_saved == '1' && shows(what, "prossimi 5 km") && dot(30, base) == 10);
+        CHECK(s_saved == '1' && shows(what, "prossimo 1 km") && dot(30, base) == 10);
         CHECK(s_screen[base][12 + 2 * 60] == rgb(ov_palette()->grade[2]));   /* up at 7 % */
         s_along = 12000;
         ov_elevcell_update(o);
@@ -177,7 +177,7 @@ int main(void)
         CHECK(s_screen[base][12 + 2 * 60] == rgb(ov_palette()->grade[0]));   /* down */
         ov_elevcell_tap(o);
         lv_refr_now(d);
-        CHECK(s_saved == '2' && shows(what, "prossimo 1 km") && dot(30, base) == 10);
+        CHECK(s_saved == '2' && shows(what, "prossimi 150 m") && dot(30, base) == 10);
         s_along = 40000;
         ov_elevcell_update(o);
         lv_refr_now(d);
@@ -192,7 +192,7 @@ int main(void)
         s_back = true;
         ov_elevcell_update(o);
         lv_refr_now(d);
-        CHECK(shows(what, "ultimo 1 km") && dot(30, base) >= 107 && s_screen[base][12 + 2 * 60] == rgb(ov_palette()->grade[1]));
+        CHECK(shows(what, "ultimi 150 m") && dot(30, base) >= 107 && s_screen[base][12 + 2 * 60] == rgb(ov_palette()->grade[1]));
         ov_elevcell_tap(o);
         CHECK(shows(what, "percorso 40.0 km"));          /* all of the route: right in both ways */
         s_back = false;
@@ -205,19 +205,30 @@ int main(void)
         CHECK(shows(what, "percorsi 3.0 km"));
         s_route.max_elevation_cm = 100000;
         /* a route shorter than the view: all of it */
-        s_route.total_cm = 60000;
+        s_route.total_cm = 60000;   /* 600 m */
         s_gen++;
         s_along = 300;
         ov_elevcell_tap(o);
         lv_refr_now(d);
-        CHECK(shows(what, "prossimi 5 km") && dot(30, base) == 54);
+        CHECK(shows(what, "prossimo 1 km") && dot(30, base) == 54);
         s_route.total_cm = 4000000;
         s_gen++;
         s_have = s_on = false;
         s_along = 0;
         ov_elevcell_update(o);
         lv_refr_now(d);
-        CHECK(shows(what, "ultimi 5 km") && dot(30, base) == 65);   /* 3 of 5 km */
+        CHECK(shows(what, "ultimo 1 km") && dot(30, base) >= 107);
+        ov_ridden_reset();
+        for (int m = 0; m <= 600; m += 5) ov_ridden_add(m, 100 + m * 0.05f, true);
+        ov_elevcell_update(o);
+        lv_refr_now(d);
+        CHECK(dot(30, base) == 65);   /* 600 m of the km */
+        s_imperial = true;
+        ov_elevcell_update(o);
+        CHECK(shows(what, "ultimo 1 mi"));
+        ov_elevcell_tap(o);
+        CHECK(shows(what, "ultimi 500 ft"));
+        s_imperial = false;
         lv_obj_delete(o);
     }
     lv_deinit();

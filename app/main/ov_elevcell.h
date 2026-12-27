@@ -1,6 +1,6 @@
 /* openvelo: the elevation cell of a data page (FIELD_ELEVATION). On a route: its elevation and a dot where the rider is. Without a
  * route, away from it or with a route that has no elevations: the elevation ridden so far. Under it the metres climbed and
- * descended in the ride. A tap changes the view: all of it, 5 km, 1 km (3 miles, 1 mile); ahead on a route, else the last ones.
+ * descended in the ride. A tap changes the view: all of it, 1 km, 150 m (1 mile, 500 feet); ahead on a route, else the last ones.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include "lvgl.h"

@@ -34,14 +34,14 @@ int main(void)
     assert(ov_ridden_read(0, 10, 81, e));
     for (int i = 0; i <= 80; i++) assert(near_cm(e[i], 300, 0.5f));
 
-    /* 250 km: the whole ride from the start, the last 5 km in detail */
+    /* 250 km: the whole ride from the start, the last 2 km in detail */
     ov_ridden_reset();
     for (float m = 0; m <= 250000; m += 8) ov_ridden_add(m, hill(m), true);
     assert(ov_ridden_last(&d, NULL) && d > 249990);
     assert(ov_ridden_read(0, d / 108, 109, e));
     for (int i = 0; i <= 108; i++) assert(near_cm(e[i], hill(d / 108 * i), 6));
-    assert(ov_ridden_read(d - OV_RIDDEN_FINE_M - 100, 10, 511, e));
-    for (int i = 0; i < 511; i++) assert(near_cm(e[i], hill(d - OV_RIDDEN_FINE_M - 100 + 10 * i), 2.5f));   /* 2 s behind */
+    assert(ov_ridden_read(d - OV_RIDDEN_FINE_M - 40, 5, 409, e));
+    for (int i = 0; i < 409; i++) assert(near_cm(e[i], hill(d - OV_RIDDEN_FINE_M - 40 + 5 * i), 2.5f));   /* 2 s behind */
 
     /* at every length of the ride, everywhere */
     ov_ridden_reset();
@@ -50,6 +50,17 @@ int main(void)
         if ((int)(m / 11) % 37) continue;
         assert(ov_ridden_read(0, m / 108, 109, e));
         for (int i = 0; i <= 108; i++) assert(near_cm(e[i], hill(m / 108 * i), 4));
+    }
+
+    /* the last 150 m: a small rise of 1 m has its shape; the heights that can be stored, below the sea and high */
+    ov_ridden_reset();
+    for (float m = 0; m <= 3000; m += 2) ov_ridden_add(m, 100 + (m > 2900 ? (m - 2900) * 0.01f : 0), true);
+    assert(ov_ridden_read(2850, 10, 16, e));
+    for (int i = 0; i < 16; i++) assert(near_cm(e[i], 100 + (i > 5 ? (i - 5) * 0.1f : 0), 0.12f));
+    for (int k = 0; k < 2; k++) {
+        ov_ridden_reset();
+        for (int m = 0; m <= 100; m++) ov_ridden_add(m, k ? 5900 : -420, true);
+        assert(ov_ridden_read(0, 10, 10, e) && near_cm(e[5], k ? 5900 : -420, 0.1f));
     }
 
     /* the distance starts again: a new ride; values that are not numbers are left out */

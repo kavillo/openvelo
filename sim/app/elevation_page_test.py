@@ -99,10 +99,10 @@ def free(s):                                           # without a route: the ri
     s.shot_to("all")
     r = s.step()
     assert not coloured(r) and dot(r) >= 224, "all of the ride: grey, the dot on the right"
-    tap(s, "5 km: part of the width, coloured", lambda r: 10 < sum(filled(r)) < 100 and coloured(r) > 5)
-    s.shot_to("5km")
     tap(s, "1 km: all the width", lambda r: all(filled(r)) and coloured(r) > 20)
     s.shot_to("1km")
+    tap(s, "150 m: all the width", lambda r: all(filled(r)) and coloured(r) > 20)
+    s.shot_to("150m")
     tap(s, "all again", lambda r: all(filled(r)) and not coloured(r))
 
 
@@ -112,11 +112,11 @@ def route(s):                                          # the whole route, then t
     s.until("the whole route", lambda r: all(filled(r)) and coloured(r), 200)
     s.shot_to("all")
     assert dot(s.step()) < 24, "the dot is not at the start"
-    tap(s, "the next 5 km", lambda r: all(filled(r)) and coloured(r) > 20)
-    s.shot_to("5km")
-    tap(s, "the next km", lambda r: all(filled(r)))
-    s.until("the dot stays near the left edge, the road moves", lambda r: 28 <= dot(r) <= 36, 400)
+    tap(s, "the next km", lambda r: all(filled(r)) and coloured(r) > 20)
     s.shot_to("1km")
+    tap(s, "the next 150 m", lambda r: all(filled(r)))
+    s.until("the dot stays near the left edge, the road moves", lambda r: 28 <= dot(r) <= 36, 400)
+    s.shot_to("150m")
     a = colours(s.step())
     s.until("the road moved", lambda r: colours(r) != a and 28 <= dot(r) <= 36, 200)
     s.cmd("k 2 0")                                     # pause: the menu covers the page
@@ -148,7 +148,7 @@ def kept(s):                                           # the view is remembered 
     page(s)
     go(s, 60)
     s.until("the whole route", lambda r: all(filled(r)) and coloured(r), 200)
-    tap(s, "the next 5 km", lambda r: all(filled(r)))
+    tap(s, "the next km", lambda r: all(filled(r)))
     want = caption(s.step())
     s.wait(80)                                         # the page is saved some seconds after the change
     s.p.kill()
@@ -157,7 +157,7 @@ def kept(s):                                           # the view is remembered 
     try:
         again.wait(60)                                 # boot screen
         go(again, 60)
-        again.until("the next 5 km after a new start", lambda r: caption(r) == want, 200)
+        again.until("the next km after a new start", lambda r: caption(r) == want, 200)
     finally:
         s.p = again.p
 

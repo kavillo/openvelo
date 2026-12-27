@@ -20,14 +20,16 @@
 #define COLS_MAX 108
 #define COL_W 2
 #define FOOT_H 24
-#define STRETCH 8          /* columns with one gradient */
+#define STRETCH_MAX 24
 #define GREY 0xFF          /* a column without a gradient colour */
 #define ALL_MIN_M 1000     /* the whole ride: the width stands for this at least */
 #define MARK 10            /* side of the two arrows */
 
 enum { VIEW_ALL, VIEW_FAR, VIEW_NEAR, VIEW_COUNT };
 /* the height stands for this many cm at least: a flat road looks flat */
-static const int32_t k_span_cm[VIEW_COUNT] = { 10000, 5000, 2000 };
+static const int32_t k_span_cm[VIEW_COUNT] = { 10000, 2000, 1000 };
+/* columns with one gradient: 74 m and 33 m, over less the errors of the elevations are as large as the climb */
+static const int k_stretch[VIEW_COUNT] = { 1, 8, STRETCH_MAX };
 
 typedef struct {   /* what is on screen: drawn again when it changes */
     int view;
@@ -201,22 +203,22 @@ static void read_edges(const source_t *s, int from, int n, int32_t *out)
     }
 }
 
-/* Colour of the average gradient, one for STRETCH columns. The stretches are counted from the start, so that they keep their
+/* Colour of the average gradient, one for each stretch of columns. The stretches are counted from the start, so that they keep their
  * colour while the drawing moves. */
 static void color_gradient(elev_t *c, const source_t *s)
 {
-    int32_t e[COLS_MAX + 3 * STRETCH + 1];
-    int first = c->now.first, from = first / STRETCH * STRETCH, end = (first + c->n + STRETCH - 1) / STRETCH * STRETCH;
-    if (from) from -= STRETCH;
+    int32_t e[COLS_MAX + 3 * STRETCH_MAX + 1];
+    int len = k_stretch[c->now.view], first = c->now.first, from = first / len * len, end = (first + c->n + len - 1) / len * len;
+    if (from) from -= len;
     read_edges(s, from, end - from + 1, e);
     double last = s->end_m / s->col_m;                    /* the end, in columns */
-    for (int k = from; k < end; k += STRETCH) {
+    for (int k = from; k < end; k += len) {
         int a = k;
-        double b = k + STRETCH < last ? k + STRETCH : last;
-        if (b - a < STRETCH / 2 && a > from) a -= STRETCH;   /* too short to tell: with the one before */
+        double b = k + len < last ? k + len : last;
+        if (b - a < len / 2 && a > from) a -= len;   /* too short to tell: with the one before */
         double run = (b - a) * s->col_m * 100;
-        int band = run > 0 ? ov_grade_band((e[k + STRETCH - from] - e[a - from]) / run) : 0;
-        for (int i = k - first; i < k - first + STRETCH; i++) if (i >= 0 && i < c->n) c->band[i] = (uint8_t)band;
+        int band = run > 0 ? ov_grade_band((e[k + len - from] - e[a - from]) / run) : 0;
+        for (int i = k - first; i < k - first + len; i++) if (i >= 0 && i < c->n) c->band[i] = (uint8_t)band;
     }
 }
 
@@ -258,8 +260,9 @@ void ov_elevcell_update(lv_obj_t *obj)
         set_text(c->msg, ov_tr(has_route ? why : "Quote assenti"));
         return;
     }
-    int many = s.view == VIEW_FAR ? (s.imperial ? 3 : 5) : 1;
-    double window = many * (s.imperial ? 1609.344 : 1000.0);
+    bool near = s.view == VIEW_NEAR;
+    int many = !near ? 1 : s.imperial ? 500 : 150;        /* feet or metres; else one mile or km */
+    double window = near ? (s.imperial ? 152.4 : 150.0) : s.imperial ? 1609.344 : 1000.0;
     source_t src = { .track = t, .end_m = t ? t->total_cm / 100.0 : dist };
     double len = s.view ? window : src.end_m;
     s.route = t != NULL;
@@ -280,7 +283,7 @@ void ov_elevcell_update(lv_obj_t *obj)
         s.cols = s.done = here - s.first;                 /* the dot at the end of what was ridden */
     }
     char text[48];
-    if (s.view) snprintf(text, sizeof text, ov_tr(t ? (many > 1 ? "prossimi %d %s" : "prossimo %d %s") : many > 1 ? "ultimi %d %s" : "ultimo %d %s"), many, tr(units_label("km")));
+    if (s.view) snprintf(text, sizeof text, ov_tr(t ? (many > 1 ? "prossimi %d %s" : "prossimo %d %s") : many > 1 ? "ultimi %d %s" : "ultimo %d %s"), many, tr(units_label(near ? "m" : "km")));
     else snprintf(text, sizeof text, ov_tr(t ? "percorso %.1f %s" : "percorsi %.1f %s"), units_conv("km", src.end_m / 1000), tr(units_label("km")));
     caption(c, text);
     if (c->drawn && s.view == c->now.view && s.route == c->now.route && s.gen == c->now.gen && s.first == c->now.first && s.cols == c->now.cols

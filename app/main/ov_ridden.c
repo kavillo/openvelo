@@ -3,14 +3,15 @@
 #include "freertos/FreeRTOS.h"
 #include "ov_ridden.h"
 
-#define GRID_M 10
-#define FINE_N (OV_RIDDEN_FINE_M / GRID_M + 12)   /* some more: a drawing starts a little before the 5 km */
+#define GRID_M 5
+#define FINE_N (OV_RIDDEN_FINE_M / GRID_M + 12)   /* some more, for the edges */
 #define ALL_N  512                                /* even */
-#define UNIT   4                                  /* stored in 25 cm: 16 bits reach 8191 m */
+#define UNIT   10                                 /* stored in 10 cm, from LOW up: 16 bits reach 6053 m */
+#define LOW    (-500)
 #define SMOOTH 0.3f                               /* weight of a new altitude: one a second, noise of a metre or more */
 
-static int16_t s_fine[FINE_N];   /* height at k * GRID_M, for the last FINE_N of the s_k known */
-static int16_t s_all[ALL_N];     /* the same at every s_every-th k, from the start */
+static uint16_t s_fine[FINE_N];   /* height at k * GRID_M, for the last FINE_N of the s_k known */
+static uint16_t s_all[ALL_N];     /* the same at every s_every-th k, from the start */
 static uint32_t s_k, s_every = 1;
 static float s_dist, s_alt, s_shift;   /* the last altitude, smoothed; what is added to its source */
 static bool s_have, s_baro;
@@ -29,8 +30,8 @@ static void clear(void)
 
 static void put(float alt)
 {
-    float v = alt * UNIT;
-    int16_t q = v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : (int16_t)lrintf(v);
+    float v = (alt - LOW) * UNIT;
+    uint16_t q = v > UINT16_MAX ? UINT16_MAX : v < 0 ? 0 : (uint16_t)lrintf(v);
     s_fine[s_k % FINE_N] = q;
     if (s_k % s_every == 0) {
         if (s_k / s_every == ALL_N) {   /* full: every second point goes */
@@ -47,7 +48,7 @@ static float height(float m)
     if (m >= s_dist) return s_alt;
     if (m < 0) m = 0;
     uint32_t k = (uint32_t)(m / GRID_M), every = 1;
-    const int16_t *at = s_fine;
+    const uint16_t *at = s_fine;
     uint32_t size = FINE_N;
     if (k + FINE_N < s_k) {   /* no longer among the last ones */
         at = s_all;
@@ -55,9 +56,9 @@ static float height(float m)
         every = s_every;
     }
     uint32_t i = k / every;
-    float m0 = (float)(i * every * GRID_M), a = (float)at[i % size] / UNIT;
+    float m0 = (float)(i * every * GRID_M), a = (float)at[i % size] / UNIT + LOW;
     bool more = (i + 1) * every < s_k;
-    float m1 = more ? (float)((i + 1) * every * GRID_M) : s_dist, b = more ? (float)at[(i + 1) % size] / UNIT : s_alt;
+    float m1 = more ? (float)((i + 1) * every * GRID_M) : s_dist, b = more ? (float)at[(i + 1) % size] / UNIT + LOW : s_alt;
     return m1 > m0 ? a + (b - a) * (m - m0) / (m1 - m0) : b;
 }
 

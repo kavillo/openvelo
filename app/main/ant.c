@@ -1,6 +1,6 @@
 /* Origin: HighwayStar/c606-oss @ ec9f1ee6ef88bda847091ef94180399831e63f87, main/ant.c
  * Copyright (C) Vitalii Tomin (HighwayStar) and contributors. GPL-3.0-or-later.
- * Modified by openvelo (power meter calibration); see UPSTREAM.md. */
+ * Modified by openvelo (power meter calibration, several sensors of a kind); see UPSTREAM.md. */
 /*
  * ANT+ sensors through the nRF co-processor.
  *
@@ -101,21 +101,51 @@ void ant_set_scan_cb(ant_scan_cb_t cb, void *ctx)
 
 /* ---- TX ---------------------------------------------------------------- */
 
-esp_err_t ant_connect(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type)
+/* openvelo: another sensor takes the channel. Its counters start elsewhere (a jump would count as distance) and its
+ * gears are not a shift. With s_lock held: no page of the previous one may be decoded after this. */
+static void forget_values(uint8_t dev_type)
+{
+    if (dev_type == ANT_DEV_SHIFTING || dev_type == ANT_DEV_DI2) shifting_reset();
+    if (dev_type == ANT_DEV_CADENCE || dev_type == ANT_DEV_SPD_CAD) s_cad.valid = false;
+    if (dev_type == ANT_DEV_SPEED || dev_type == ANT_DEV_SPD_CAD) s_spd.valid = false;
+}
+
+static esp_err_t open_channel(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type, uint8_t timeout_s, bool one_of)
 {
     ant_channel_t *c = find_ch(dev_type);
     if (!c) {
         if (s_nch == MAX_CH) return ESP_ERR_NO_MEM;
         c = &s_ch[s_nch++];
+        memset(c, 0, sizeof *c);   /* a place ant_forget() left behind */
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool other = c->pages && c->dev_num != dev_num;
+    c->one_of = one_of;
+    c->heard = false;              /* from here on the pages of the previous sensor are dropped */
+    c->since_ms = esp_timer_get_time() / 1000;
+    if (other) {
+        c->pages = 0;
+        forget_values(dev_type);
     }
     c->dev_type = dev_type;
     c->dev_num = dev_num;
     c->trans_type = trans_type;
     c->state = ANT_ST_SEARCHING;
+    xSemaphoreGive(s_lock);
     /* vendor: 17 <type> <num lo> <num hi> <trans> 00 19 00 */
-    uint8_t p[8] = {SUB_CHANNEL, dev_type, dev_num & 0xFF, dev_num >> 8, trans_type, 0x00, CONNECT_TIMEOUT_S, 0x00};
+    uint8_t p[8] = {SUB_CHANNEL, dev_type, dev_num & 0xFF, dev_num >> 8, trans_type, 0x00, timeout_s, 0x00};
     ESP_LOGI(TAG, "connect %s %u-%u", ant_dev_name(dev_type), dev_num, trans_type);
     return nrf_link_send(NRF_TYPE_SET, 0x01, p, sizeof p);
+}
+
+esp_err_t ant_connect(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type)
+{
+    return open_channel(dev_type, dev_num, trans_type, CONNECT_TIMEOUT_S, false);
+}
+
+esp_err_t ant_connect_one_of(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type, uint8_t timeout_s)
+{
+    return open_channel(dev_type, dev_num, trans_type, timeout_s, true);
 }
 
 void ant_track(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type)
@@ -124,6 +154,7 @@ void ant_track(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type)
     if (!c) {
         if (s_nch == MAX_CH) return;
         c = &s_ch[s_nch++];
+        memset(c, 0, sizeof *c);
         c->state = ANT_ST_SEARCHING;
     }
     c->dev_type = dev_type;
@@ -278,6 +309,7 @@ bool ant_handle_frame(const uint8_t *f, size_t len)
         if (!c && st == 3 && s_nch < MAX_CH) {
             /* channel the nRF opened on its own (kept across ESP resets) */
             c = &s_ch[s_nch++];
+            memset(c, 0, sizeof *c);
             c->dev_type = p[1];
             c->dev_num = p[2];        /* only the low byte is in the event */
             c->trans_type = p[4];
@@ -286,15 +318,22 @@ bool ant_handle_frame(const uint8_t *f, size_t len)
             ESP_LOGI(TAG, "%s: %s", ant_dev_name(p[1]), st == 3 ? "connected" : st == 5 ? "search timeout" : "event");
         }
         ESP_LOG_BUFFER_HEX_LEVEL(TAG, p, 8, ESP_LOG_DEBUG);
+        if (c && c->one_of && p[2] && p[2] != (c->dev_num & 0xFF) && (st == 3 || st == 5)) {
+            ESP_LOGI(TAG, "%s: that was number ..%02x, now looking for %u", ant_dev_name(p[1]), p[2], c->dev_num);
+            c = NULL;   /* openvelo: about the sensor that had the channel before */
+        }
         if (c) {
             if (st == 3) {
+                if (c->one_of && !c->heard) c->since_ms = now;
+                c->heard = true;
                 c->state = ANT_ST_CONNECTED;
             } else if (st == 5) {
                 c->state = ANT_ST_TIMEOUT;
                 /* vendor retries forever; do the same */
-                ant_connect(c->dev_type, c->dev_num, c->trans_type);
+                if (!c->one_of) ant_connect(c->dev_type, c->dev_num, c->trans_type);
             } else if (st == 4 && c->state == ANT_ST_CONNECTED && now - c->last_rx_ms > 3000) {
                 c->state = ANT_ST_IDLE;   /* really lost: no pages for a while */
+                c->since_ms = now;
             }
         }
         return true;
@@ -319,6 +358,10 @@ bool ant_handle_frame(const uint8_t *f, size_t len)
         }
         logged++;
         xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (c && c->one_of && !c->heard) {   /* openvelo: may be from the sensor that had the channel before */
+            xSemaphoreGive(s_lock);
+            return true;
+        }
         if (c) {
             c->pages++;
             c->last_rx_ms = now;

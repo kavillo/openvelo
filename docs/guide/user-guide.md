@@ -66,6 +66,10 @@ OpenVelo finds climbs on the loaded route and shows profile, gradient and remain
 
 Settings > Sensors. ANT+ heart rate, speed, cadence and power sensors. Power calibration is in the sensor detail. *(not verified on the device: power calibration, searching for sensors)* Strava is not available yet.
 
+**An activity for each bike** *(tried in the simulator only)*: open a sensor and choose its "Suggested activity" (none at first). After the device is turned on it looks for the paired sensors, for 30 seconds or the time set in Settings > Sensors > Wait at power-on. If it finds a sensor of another activity it asks whether to switch to it; if it finds sensors of several activities it asks which one. It asks once after each power-on, and not at all if that activity is already in use, if you have started a ride or changed the activity, or if the wait is off. An activity that is not shown on Home is not suggested. A sensor that sleeps is found only once it wakes up: press a shifter button or spin the cranks.
+
+Two sensors of the same kind, for example the shifters of two bikes, can both be paired. One of them is connected at a time; the device looks for them in turn. During a ride it keeps looking for the one it was using.
+
 ## Phone and Wi-Fi
 
 Wi-Fi networks are saved in Settings > Connections > Wi-Fi networks ("Add from phone": the device shows a code, you join its network and fill in the name and password on a web page, so nobody types on the small screen; T9 typing is also available where you write). "Get from phone" and "Rides to phone" (History) use the same temporary network, called `OpenVelo`, with a password shown on the screen. The phone page is in Italian when the device is in Italian, in English with any other language. Wi-Fi uses a lot of the device's memory and has been unstable at times *(known issue)*.

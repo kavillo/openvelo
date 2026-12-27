@@ -48,9 +48,10 @@ void gps_get(gps_fix_t *g)
 }
 
 /* the file: accepts everything; the climb must be readable while a record is being written */
+static int s_devices;   /* device_info messages: the unit and its sensors */
 static FILE *const k_file = (FILE *)&s_held;
 esp_err_t fit_open(fit_writer_t *w, const char *path) { (void)path; w->f = k_file; return ESP_OK; }
-esp_err_t fit_write(fit_writer_t *w, uint8_t l, const fit_mesg_t *m, const void *p, size_t n) { (void)w; (void)l; (void)m; (void)p; (void)n; assert(s_held); tracklog_ascent_m(); return ESP_OK; }
+esp_err_t fit_write(fit_writer_t *w, uint8_t l, const fit_mesg_t *m, const void *p, size_t n) { (void)w; (void)l; (void)p; (void)n; s_devices += m->global == 23; assert(s_held); tracklog_ascent_m(); return ESP_OK; }
 esp_err_t fit_raw(fit_writer_t *w, const void *d, size_t n) { (void)w; (void)d; (void)n; return ESP_OK; }
 void fit_sync(fit_writer_t *w) { (void)w; }
 esp_err_t fit_close(fit_writer_t *w) { w->f = NULL; return ESP_OK; }
@@ -60,8 +61,10 @@ app_cfg_t *config_get(void) { return &s_cfg; }
 int32_t config_tz_s(uint32_t utc) { (void)utc; return 0; }
 int esp_efuse_mac_get_default(uint8_t *mac) { memset(mac, 1, 6); return 0; }
 void ant_get(ant_sensors_t *a) { memset(a, 0, sizeof *a); }
-bool ant_live(uint8_t a, uint8_t b) { (void)a; (void)b; return false; }
-const ant_channel_t *ant_channels(size_t *n) { *n = 0; return NULL; }
+static bool s_live;
+static ant_channel_t s_ch = { .dev_type = ANT_DEV_SHIFTING, .dev_num = 202 };
+bool ant_live(uint8_t a, uint8_t b) { (void)b; return s_live && a == ANT_DEV_SHIFTING; }
+const ant_channel_t *ant_channels(size_t *n) { *n = 1; return &s_ch; }
 void stats_get(stat_id_t id, stat_values_t *v) { (void)id; memset(v, 0, sizeof *v); }
 uint32_t stats_session_ms(void) { return 0; }
 int health_age(void) { return 0; }
@@ -116,6 +119,20 @@ int main(void)
     s_card = false;                                        /* nor when it cannot be recorded */
     assert(tracklog_start() != ESP_OK && tracklog_ascent_m() == -1);
     assert(!s_held);
+
+    /* the shifters of two bikes are paired: the file names the connected one, and every sensor that is the only one of its kind */
+    s_card = true;
+    s_cfg.nsensors = 3;
+    s_cfg.sensors[0] = (cfg_sensor_t){ .dev_type = ANT_DEV_SHIFTING, .dev_num = 101 };
+    s_cfg.sensors[1] = (cfg_sensor_t){ .dev_type = ANT_DEV_SHIFTING, .dev_num = 202 };
+    s_cfg.sensors[2] = (cfg_sensor_t){ .dev_type = ANT_DEV_HR, .dev_num = 7 };
+    for (int live = 0; live < 2; live++) {
+        s_live = live;
+        s_devices = 0;
+        assert(tracklog_start() == ESP_OK);
+        assert(s_devices == 2 + live);
+        tracklog_stop();
+    }
     puts("PASS: climb of the ride");
     return 0;
 }

@@ -482,6 +482,20 @@ static void write_gear_changes(uint32_t ts)
     }
 }
 
+/* openvelo: of several paired sensors of a kind (the shifters of two bikes) only the connected one is on this ride */
+static bool on_this_ride(const app_cfg_t *cfg, int i)
+{
+    const cfg_sensor_t *e = &cfg->sensors[i];
+    int same = 0;
+    for (int k = 0; k < cfg->nsensors; k++) same += cfg->sensors[k].dev_type == e->dev_type;
+    if (same < 2) return true;
+    size_t n;
+    const ant_channel_t *ch = ant_channels(&n);
+    for (size_t k = 0; k < n; k++)
+        if (ch[k].dev_type == e->dev_type) return ch[k].dev_num == e->dev_num && ant_live(e->dev_type, e->dev_type);
+    return false;
+}
+
 static esp_err_t write_preamble(uint32_t ts)
 {
     file_id_t id = {
@@ -506,6 +520,7 @@ static esp_err_t write_preamble(uint32_t ts)
     const app_cfg_t *cfg = config_get();
     for (int i = 0; i < cfg->nsensors && err == ESP_OK; i++) {
         const cfg_sensor_t *sn = &cfg->sensors[i];
+        if (!on_this_ride(cfg, i)) continue;
         device_info_t ds = {
             .timestamp = ts, .device_index = i + 1, .device_type = sn->dev_type,
             .manufacturer = FIT_INV_U16, .product = FIT_INV_U16, .serial = FIT_INV_U32Z,

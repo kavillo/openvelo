@@ -31,8 +31,8 @@ up_srcs_test_map_zoom   := firmware/components/geo/src/map_zoom.c
 up_srcs_test_map_header := firmware/components/geo/src/map_header.c
 
 # make route-test  .ovroute generator, C reader and GPX fallback against each other, live climb replays (part of `make test`)
-.PHONY: models-fit-test cell-test theme-zone-test datapage-test climbprof-test routeprof-test zonebar-test graph-test turncell-test turn-page-test graph-page-test laps-page-test keys-page-test backwards-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
-test: $(addprefix $(BUILD)/,$(TESTS) $(UP_TESTS)) route-test slot-test store-test climb-c-test climb-app-test towns-test upload-test turns-test back-test router-test recover-test bikes-test autobl-test actpages-test config-test first-store-test climbpage-test grid-test fieldfmt-test beep-test boot-test keys-test season-test climbauto-test eta-test hist-test ride-time-test tracklog-test clock-test totcache-test notify-test notify-wire-test blebond-test ancs-test ble-test conn-test net-test netkeep-test autosync-test newver-test agnss-test autosync-esp-test gps-aid-test utc-test radio-test size-test scan-test track-test elev-test fit-test fitread-test
+.PHONY: models-fit-test cell-test theme-zone-test datapage-test climbprof-test routeprof-test zonebar-test graph-test turncell-test turn-page-test graph-page-test laps-page-test keys-page-test backwards-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test sensors-page-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
+test: $(addprefix $(BUILD)/,$(TESTS) $(UP_TESTS)) route-test slot-test store-test climb-c-test climb-app-test towns-test upload-test turns-test back-test router-test recover-test bikes-test sensors-test autobl-test actpages-test config-test first-store-test climbpage-test grid-test fieldfmt-test beep-test boot-test keys-test season-test climbauto-test eta-test hist-test ride-time-test tracklog-test clock-test totcache-test notify-test notify-wire-test blebond-test ancs-test ble-test conn-test net-test netkeep-test autosync-test newver-test agnss-test autosync-esp-test gps-aid-test utc-test radio-test size-test scan-test track-test elev-test fit-test fitread-test
 	@set -e; for t in $(TESTS) $(UP_TESTS); do $(BUILD)/$$t; done
 
 $(BUILD)/ovdump: test/nav/ovdump.c $(LIB_SRCS) $(HDRS) | $(BUILD)
@@ -143,6 +143,20 @@ $(BUILD)/test_ov_bikes: test/app/test_ov_bikes.c app/main/ov_bikes.c app/main/ov
 
 bikes-test: $(BUILD)/test_ov_bikes
 	$(BUILD)/test_ov_bikes
+
+$(BUILD)/test_ov_sensfind: test/app/test_ov_sensfind.c app/main/ov_sensfind.c app/main/ov_sensfind.h | $(BUILD)
+	$(CC) $(CFLAGS) -Iapp/main -o $@ test/app/test_ov_sensfind.c app/main/ov_sensfind.c
+
+$(BUILD)/test_ov_senslink: test/app/test_ov_senslink.c app/main/ov_senslink.c app/main/ov_senslink.h app/main/ov_profile.h app/main/config.h | $(BUILD)
+	$(CC) $(CFLAGS) -Itest/app/stub -Iapp/main -Isim/shim -Isim/app/shim -o $@ test/app/test_ov_senslink.c app/main/ov_senslink.c
+
+$(BUILD)/test_ant: test/app/test_ant.c app/main/ant.c app/main/ant.h app/main/shifting.c app/main/shifting.h | $(BUILD)
+	$(CC) -Isim/app/shim $(CFLAGS) -D'ESP_LOG_BUFFER_HEX_LEVEL(...)=' -Iapp/main -o $@ test/app/test_ant.c app/main/ant.c app/main/shifting.c
+
+sensors-test: $(BUILD)/test_ov_sensfind $(BUILD)/test_ov_senslink $(BUILD)/test_ant
+	$(BUILD)/test_ov_sensfind
+	$(BUILD)/test_ov_senslink
+	$(BUILD)/test_ant
 
 $(BUILD)/test_ov_actpages: test/app/test_ov_actpages.c app/main/ov_actpages.c app/main/ov_actpages.h app/main/ov_fieldfmt.c app/main/ov_grid.c | $(BUILD)
 	$(CC) $(CFLAGS) -Itest/app/stub -Iapp/main -Isim/shim -Isim/app/shim -o $@ test/app/test_ov_actpages.c app/main/ov_actpages.c app/main/ov_fieldfmt.c app/main/ov_grid.c
@@ -325,6 +339,11 @@ climbauto-page-test:
 graph-page-test:
 	sh sim/app/build.sh
 	python3 -B sim/app/graph_page_test.py
+
+# two shifters of two bikes: the activity offered after power on, in the firmware simulator (about a minute; needs the same as phone-page-test)
+sensors-page-test:
+	sh sim/app/build.sh
+	python3 -B sim/app/sensors_page_test.py
 
 # when the window of a new version opens over Home, and when it must not, in the firmware simulator (under a minute; needs the same as phone-page-test)
 newver-page-test:

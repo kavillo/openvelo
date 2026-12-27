@@ -1,6 +1,6 @@
 /* Origin: HighwayStar/c606-oss @ ec9f1ee6ef88bda847091ef94180399831e63f87, main/ant.h
  * Copyright (C) Vitalii Tomin (HighwayStar) and contributors. GPL-3.0-or-later.
- * Modified by openvelo (power meter calibration); see UPSTREAM.md. */
+ * Modified by openvelo (power meter calibration, several sensors of a kind); see UPSTREAM.md. */
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -28,6 +28,10 @@ typedef struct {
     ant_state_t state;
     uint32_t pages;        /* data pages received */
     uint32_t last_rx_ms;
+    /* openvelo: more than one sensor of this kind is paired, see ant_connect_one_of() */
+    bool one_of;
+    bool heard;            /* the nRF said that this very sensor is connected */
+    uint32_t since_ms;     /* when it was heard or lost, or when the search began */
 } ant_channel_t;
 
 typedef struct {
@@ -64,6 +68,11 @@ void ant_set_scan_cb(ant_scan_cb_t cb, void *ctx);
 bool ant_handle_frame(const uint8_t *frame, size_t len);
 
 esp_err_t ant_connect(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type);
+
+/* openvelo: the same for one of several paired sensors of a kind, which take turns on the one channel (ov_sensrun.h).
+ * The search ends after timeout_s with ANT_ST_TIMEOUT and is not repeated here. Data pages carry no device number, so
+ * they are dropped until the nRF reports this sensor as connected: they may still be the previous one's. */
+esp_err_t ant_connect_one_of(uint8_t dev_type, uint16_t dev_num, uint8_t trans_type, uint8_t timeout_s);
 
 /* Register a channel the nRF already has open (from its status broadcast)
  * without sending anything. */

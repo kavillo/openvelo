@@ -27,6 +27,8 @@
 #include "ov_fieldfmt.h"
 #include "datapage.h"
 #include "ov_bikes.h"
+#include "ov_senslink.h"
+#include "ov_sensrun.h"
 #include "ov_keys.h"
 #include "ov_upload.h"
 #include "ov_wifi.h"
@@ -100,7 +102,7 @@ static lv_timer_t *s_tick, *s_hint;
 static int s_hint_phase;       /* 0: next tick opens the row, 1: closes it; back to 0 at every start */
 static lv_obj_t *s_hint_row;   /* the row the hint is moving: put back at 0 when the hint is cut short */
 static lv_obj_t *s_dlg;
-static bool s_dlg_news;        /* s_dlg is the one of a new version, over Home */
+static bool s_dlg_news;        /* s_dlg is the one of a new version or of the sensors found, over Home */
 static void (*s_start)(void), (*s_end)(void);
 
 /* ---- small widgets ----------------------------------------------------------- */
@@ -640,6 +642,13 @@ static void sens_name(const cfg_sensor_t *e, char *buf, size_t n)
     snprintf(buf, n, "%s", sens_type_name(e->dev_type));
 }
 
+static bool sens_twin(const cfg_sensor_t *e)   /* another sensor of this kind is paired: they take turns on one channel */
+{
+    int n = 0;
+    for (int i = 0; i < config_get()->nsensors && i < CFG_MAX_SENSORS; i++) n += config_get()->sensors[i].dev_type == e->dev_type;
+    return n > 1;
+}
+
 static const char *sens_state(const cfg_sensor_t *e, bool *live)
 {
     size_t nch;
@@ -647,6 +656,10 @@ static const char *sens_state(const cfg_sensor_t *e, bool *live)
     *live = false;
     for (size_t i = 0; i < nch; i++) {
         if (ch[i].dev_type != e->dev_type) continue;
+        if (ch[i].dev_num != e->dev_num && sens_twin(e)) {   /* the channel is the other one's now */
+            if (ant_live(e->dev_type, e->dev_type)) break;
+            return "Ricerca in corso...";
+        }
         if (ant_live(e->dev_type, e->dev_type)) { *live = true; return e->dev_type == ANT_DEV_HR ? "Collegata" : "Collegato"; }
         return ch[i].state == ANT_ST_SEARCHING || ch[i].state == ANT_ST_TIMEOUT ? "Ricerca in corso..." : e->dev_type == ANT_DEV_HR ? "Non collegata" : "Non collegato";
     }
@@ -683,23 +696,31 @@ static int sensors_live(int *paired)
     return live;
 }
 
+/* its state, then the activity it belongs to, or its number when there are two of the kind */
+static void sens_sub(const cfg_sensor_t *e, char *buf, size_t n, bool *live)
+{
+    const char *st = ov_tr(sens_state(e, live));
+    int act = ov_senslink_act(e->dev_type, e->dev_num);
+    if (act >= 0) snprintf(buf, n, "%s \xC2\xB7 %s", st, ov_tr(ov_profile(act)->name));
+    else if (sens_twin(e)) snprintf(buf, n, "%s \xC2\xB7 %u", st, e->dev_num);
+    else snprintf(buf, n, "%s", st);
+}
+
 static void sensors_tick(void)
 {
     for (int i = 0; i < config_get()->nsensors && i < CFG_MAX_SENSORS; i++) {
         bool live;
-        const char *st = sens_state(&config_get()->sensors[i], &live);
+        char st[80];
+        sens_sub(&config_get()->sensors[i], st, sizeof st, &live);
         if (!s_sens_stat[i]) continue;
-        if (strcmp(lv_label_get_text(s_sens_stat[i]), st)) lv_label_set_text(s_sens_stat[i], st);
+        if (strcmp(lv_label_get_text(s_sens_stat[i]), st)) (lv_label_set_text)(s_sens_stat[i], st);
         lv_obj_set_style_text_color(s_sens_stat[i], live ? theme_status(TS_GREEN) : theme_colors()->muted, 0);
     }
 }
 
 static void sens_del_ok(int i)
 {
-    if (i < config_get()->nsensors) {
-        ant_forget(config_get()->sensors[i].dev_type);
-        config_sensor_remove(i);
-    }
+    ov_sensrun_forget(i);
     rebuild_top();
 }
 
@@ -721,6 +742,11 @@ static void sens_add_build(lv_obj_t *root, int arg);
 static void sens_add_async(void *u) { (void)u; push(sens_add_build, 0, NULL, NULL); }
 static void scan_btn_cb(lv_event_t *e) { (void)e; lv_async_call(sens_add_async, NULL); }
 
+static lv_obj_t *val_row(lv_obj_t *list, const char *title, const char *sub, const char *value, lv_event_cb_t cb, void *ud);
+static void row_as_is(lv_obj_t *row, int line, const char *text);
+static void wait_value(char *b, size_t n, int s);
+static void sens_wait_cb(lv_event_t *e);
+
 static void sensors_build(lv_obj_t *root, int arg)
 {
     (void)arg;
@@ -734,7 +760,7 @@ static void sensors_build(lv_obj_t *root, int arg)
         char name[40];
         bool live;
         sens_name(&config_get()->sensors[i], name, sizeof name);
-        const char *st = sens_state(&config_get()->sensors[i], &live);
+        const char *st = sens_state(&config_get()->sensors[i], &live);   /* sensors_tick() below adds the activity */
         lv_obj_t *scr;
         lv_obj_t *card = swipe_row(list, ROW_H2, sens_tap, sens_del, i, &scr);
         img(card, &ov_icon_sens_17, theme_colors()->muted);
@@ -742,6 +768,11 @@ static void sensors_build(lv_obj_t *root, int arg)
         if (!first) first = scr;
     }
     sensors_tick();
+    if (config_get()->nsensors) {
+        char w[16];
+        wait_value(w, sizeof w, ov_senslink_wait());
+        val_row(list, "Attesa all'accensione", NULL, w, sens_wait_cb, NULL);
+    }
     if (!config_get()->nsensors) {
         lv_obj_t *h = lbl(list, &lv_font_montserrat_12, &theme_st_muted);
         lv_obj_set_width(h, LV_PCT(100));
@@ -792,15 +823,23 @@ static void scan_cb(const ant_scan_result_t *r, bool end, void *ctx)
     if (s_scan_n < CFG_MAX_SENSORS) s_scan_res[s_scan_n++] = *r;
 }
 
+/* In one call: LVGL runs the newest of several async calls first, and the list stayed without the new sensor. */
+static void scan_picked_async(void *u)
+{
+    (void)u;
+    pop();           /* the search */
+    pop();           /* the list of kinds */
+    rebuild_top();   /* the sensors, with the new one */
+}
+
 static void scan_pick(int i)
 {
     if (i < 0 || i >= s_scan_n) return;
     const ant_scan_result_t *r = &s_scan_res[i];
     ant_scan(0);
     s_scan_done = true;
-    if (config_sensor_add(r->dev_type, r->dev_num, r->trans_type)) ant_connect(r->dev_type, r->dev_num, r->trans_type);
-    lv_async_call(async_pop, NULL);   /* the search */
-    lv_async_call(async_pop_rebuild, NULL);   /* the list of kinds, then show the new sensor */
+    if (config_sensor_add(r->dev_type, r->dev_num, r->trans_type)) ov_sensrun_pair(r->dev_type, r->dev_num, r->trans_type);
+    lv_async_call(scan_picked_async, NULL);
 }
 
 static lv_obj_t *s_scan_again;   /* openvelo: the bar with "Cerca ancora", shown when a search found nothing */
@@ -824,10 +863,10 @@ static void scan_fill(void)
         lv_label_set_text(hint, ov_tr("Accendilo e tienilo vicino."));
     }
     for (int i = 0; i < n; i++) {
-        char name[40], rssi[16];
+        char name[40], rssi[24];
         cfg_sensor_t e = { .dev_type = s_scan_res[i].dev_type, .dev_num = s_scan_res[i].dev_num };
         sens_name(&e, name, sizeof name);
-        snprintf(rssi, sizeof rssi, "%d dBm", s_scan_res[i].rssi);
+        snprintf(rssi, sizeof rssi, "%u \xC2\xB7 %d dBm", s_scan_res[i].dev_num, s_scan_res[i].rssi);   /* two shifters: the number tells them apart */
         lv_obj_t *card = swipe_row(s_scan_list, ROW_H, scan_pick, NULL, i, NULL);
         img(card, &ov_icon_sens_17, theme_colors()->muted);
         card_text(card, name, rssi, NULL);
@@ -917,10 +956,7 @@ static lv_obj_t *det_row(lv_obj_t *list, const char *k, const char *v, bool good
 
 static void det_ok(int i)
 {
-    if (i < config_get()->nsensors) {
-        ant_forget(config_get()->sensors[i].dev_type);
-        config_sensor_remove(i);
-    }
+    ov_sensrun_forget(i);
     pop();           /* the detail */
     rebuild_top();   /* the list under it */
 }
@@ -1045,7 +1081,7 @@ static void sens_detail_tick(void)
     size_t nch;
     const ant_channel_t *ch = ant_channels(&nch);
     for (size_t i = 0; i < nch; i++) {
-        if (ch[i].dev_type != e->dev_type || !ch[i].pages) continue;
+        if (ch[i].dev_type != e->dev_type || !ch[i].pages || (ch[i].dev_num != e->dev_num && sens_twin(e))) continue;
         uint32_t age = (uint32_t)(esp_timer_get_time() / 1000 - ch[i].last_rx_ms) / 1000;
         if (age < 60) snprintf(t, sizeof t, ov_tr("%u s fa"), (unsigned)age);
         else snprintf(t, sizeof t, ov_tr("%u min fa"), (unsigned)(age / 60));
@@ -1055,6 +1091,78 @@ static void sens_detail_tick(void)
     if (s_dv[1]) (lv_label_set_text)(s_dv[1], b);
     if (s_dv[2]) (lv_label_set_text)(s_dv[2], t);
 }
+
+/* the activity a sensor belongs to: offered when the unit is turned on and finds the sensor */
+static void sens_mark(lv_obj_t *row, bool chosen)   /* a dot on the chosen row, no arrow on the others */
+{
+    lv_obj_t *chev = lv_obj_get_child(row, -1);
+    if (!chosen) { lv_obj_add_flag(chev, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_delete(chev);
+    lv_obj_t *dot = plain(row);
+    lv_obj_set_size(dot, 14, 14);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(dot, theme_colors()->accent, 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+}
+
+static void sens_act_pick_async(void *u)
+{
+    int act = (int)(intptr_t)u;
+    if (s_det_idx < config_get()->nsensors) {
+        const cfg_sensor_t *e = &config_get()->sensors[s_det_idx];
+        ov_senslink_set(e->dev_type, e->dev_num, act < 0 ? "" : ov_profile(act)->id);
+    }
+    pop();
+    rebuild_top();
+    s_fresh_below = true;   /* the list of sensors shows it too */
+}
+static void sens_act_pick_cb(lv_event_t *e) { lv_async_call(sens_act_pick_async, lv_event_get_user_data(e)); }
+
+static void sens_act_build(lv_obj_t *root, int arg)
+{
+    (void)arg;
+    title_bar(root, "Quale attivit\xC3\xA0?");
+    info(root, "All'accensione, se trova questo sensore, il dispositivo propone questa attivit\xC3\xA0.");
+    lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    const cfg_sensor_t *e = &config_get()->sensors[s_det_idx];
+    int cur = ov_senslink_act(e->dev_type, e->dev_num);
+    sens_mark(val_row(list, "Nessuna", NULL, "", sens_act_pick_cb, (void *)(intptr_t)-1), cur < 0);
+    for (int i = 0; i < ov_profile_count(); i++)
+        if (!ov_profile(i)->hidden) sens_mark(val_row(list, ov_profile(i)->name, NULL, "", sens_act_pick_cb, (void *)(intptr_t)i), cur == i);
+}
+static void sens_act_async(void *u) { (void)u; push(sens_act_build, 0, NULL, NULL); }
+static void sens_act_cb(lv_event_t *e) { (void)e; lv_async_call(sens_act_async, NULL); }
+
+/* how long after power on the unit looks for sensors before it offers their activity */
+static const uint8_t k_wait[] = { 0, 20, 30, 45, 60, 90, 120 };
+static void wait_value(char *b, size_t n, int s)
+{
+    if (s) snprintf(b, n, "%d s", s);
+    else snprintf(b, n, "%s", ov_tr("Spento"));
+}
+static void sens_wait_pick_async(void *u)
+{
+    ov_senslink_set_wait((int)(intptr_t)u);
+    pop();
+    rebuild_top();
+}
+static void sens_wait_pick_cb(lv_event_t *e) { lv_async_call(sens_wait_pick_async, lv_event_get_user_data(e)); }
+static void sens_wait_build(lv_obj_t *root, int arg)
+{
+    (void)arg;
+    title_bar(root, "Attesa");
+    info(root, "Per quanto tempo il dispositivo cerca i sensori prima di proporre la loro attivit\xC3\xA0. Spento: non propone nulla.");
+    lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    for (size_t i = 0; i < sizeof k_wait; i++) {
+        char w[16];
+        wait_value(w, sizeof w, k_wait[i]);
+        lv_obj_t *r = val_row(list, "", NULL, "", sens_wait_pick_cb, (void *)(intptr_t)k_wait[i]);
+        row_as_is(r, 0, w);
+        sens_mark(r, k_wait[i] == ov_senslink_wait());
+    }
+}
+static void sens_wait_async(void *u) { (void)u; push(sens_wait_build, 0, NULL, NULL); }
+static void sens_wait_cb(lv_event_t *e) { (void)e; lv_async_call(sens_wait_async, NULL); }
 
 static void sens_detail_build(lv_obj_t *root, int idx)
 {
@@ -1069,6 +1177,8 @@ static void sens_detail_build(lv_obj_t *root, int idx)
     bool live;
     const char *st = sens_state(e, &live);
     det_row(list, "Stato", st, live);
+    int act = ov_senslink_act(e->dev_type, e->dev_num);
+    val_row(list, "Attivit\xC3\xA0 da proporre", act < 0 ? "Nessuna" : ov_profile(act)->name, "", sens_act_cb, NULL);
     const char *k1, *k2;
     det_values(e, &k1, &k2);
     if (k1) s_dv[0] = det_row(list, k1, "-", false);
@@ -1088,7 +1198,7 @@ static void sens_detail_build(lv_obj_t *root, int idx)
         }
         break;
     }
-    if (e->dev_type == ANT_DEV_SHIFTING || e->dev_type == ANT_DEV_DI2) det_row(list, "Batteria", tr(shifting_batt_text()), false);
+    if ((e->dev_type == ANT_DEV_SHIFTING || e->dev_type == ANT_DEV_DI2) && (live || !sens_twin(e))) det_row(list, "Batteria", tr(shifting_batt_text()), false);
     if (e->dev_type == ANT_DEV_POWER) val_row(list, "Calibra potenza", NULL, "", calib_cb, NULL);
     lv_obj_t *f = end_button(list, B_SOFT, &ov_icon_trash_22, "Dimentica", det_forget_cb, NULL);
     lv_obj_set_style_text_color(lv_obj_get_child(f, 1), theme_status(TS_RED), 0);
@@ -5281,6 +5391,52 @@ static void news_cb(lv_timer_t *t)
     s_dlg_news = true;
 }
 
+/* once after power on: the activity of the sensors found (ov_sensrun.h). Over Home only; the left key and the ride key
+ * close it as they close the one of a new version, and the activity stays as it is. */
+static void found_ok(int act)
+{
+    if (!ov_profile(act)) return;
+    ov_profile_select(act);
+    ov_sensrun_chose(act);
+    ov_home_refresh();
+}
+
+static void found_pick_async(void *u) { dlg_close_async(NULL); found_ok((int)(intptr_t)u); }
+static void found_pick_cb(lv_event_t *e) { lv_async_call(found_pick_async, lv_event_get_user_data(e)); }
+
+static void found_choose(const uint8_t *acts, int n)
+{
+    ask("Quale attivit\xC3\xA0?", "Trovati sensori di pi\xC3\xB9 attivit\xC3\xA0.", "Passa", "Annulla", false, found_ok, 0);
+    lv_obj_t *c = lv_obj_get_child(s_dlg, 0), *cancel = lv_obj_get_child(c, -1);
+    lv_obj_delete(lv_obj_get_child(c, -2));   /* one button for each activity instead of "Passa" */
+    lv_obj_t *box = plain(c);   /* up to eight activities: this part scrolls */
+    lv_obj_set_size(box, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(box, 3 * (BTN_H_SMALL + GAP) + BTN_H_SMALL / 2, 0);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(box, GAP, 0);
+    lv_obj_add_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(box, LV_DIR_VER);
+    for (int i = 0; i < n; i++) ov_button(box, B_MAIN, NULL, ov_profile(acts[i])->name, BTN_H_SMALL, found_pick_cb, (void *)(intptr_t)acts[i]);
+    lv_obj_move_to_index(box, lv_obj_get_index(cancel));
+}
+
+static void found_cb(lv_timer_t *t)
+{
+    (void)t;
+    uint8_t acts[OV_FIND_MAX];
+    if (s_dlg || !ui_home_free()) return;
+    int n = ov_sensrun_take(acts);
+    if (!n) return;
+    if (n == 1) {
+        char title[64];
+        snprintf(title, sizeof title, ov_tr("Passare a %s?"), ov_tr(ov_profile(acts[0])->name));
+        ask(title, "Trovato un sensore di questa attivit\xC3\xA0.", "Passa", "Annulla", false, found_ok, acts[0]);
+    } else {
+        found_choose(acts, n);
+    }
+    s_dlg_news = true;
+}
+
 static void about_async(void *u) { (void)u; push(about_build, 0, NULL, NULL); }
 static void about_cb(lv_event_t *e) { (void)e; lv_async_call(about_async, NULL); }
 
@@ -5924,6 +6080,7 @@ void ov_pages_init(void (*start_ride)(void), void (*end_ride)(void))
     s_end = end_ride;
     lv_timer_create(phone_names_cb, 700, NULL);
     lv_timer_create(news_cb, 3000, NULL);
+    lv_timer_create(found_cb, 1000, NULL);
 }
 
 /* ---- control centre: pulled down from the status bar -------------------------------- */

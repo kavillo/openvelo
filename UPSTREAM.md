@@ -73,6 +73,8 @@ same reason, for the saved copy of the GPS data (2026-12-23).
   command; received power pages are also given to `ov_calib.c`. The outgoing frame is inferred from a static reading of the
   vendor firmware and has never been tried on a device.
 - `ui_fonts.c`: the 12 px slot falls back to the 14 px Cyrillic font.
+- `ant.c`, `ant.h` (2026-12-27): `ant_connect_one_of()` for several paired sensors of a kind, which take turns on the one channel
+  (`ov_sensrun.c`, ours). Not yet tried on a device: opening another sensor over a connected one, the shorter search time.
 - `l10n_it.inc`, `l10n_ru.inc` (upstream file): the strings of the removed menu are deleted (166 each), 127 are left.
 
 ## Mapsforge tag styles (separate source)

@@ -18,6 +18,7 @@
 #include "ov_beep.h"
 #include "ov_boot.h"
 #include "ov_clock.h"
+#include "ov_sensrun.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -261,15 +262,7 @@ static void connect_paired_sensors(void)
         config_save();
         ESP_LOGI(TAG, "imported %u sensors from the vendor list", (unsigned)n);
     }
-    for (int i = 0; i < cfg->nsensors; i++) {
-        const cfg_sensor_t *e = &cfg->sensors[i];
-        if (ant_nrf_live(e->dev_type)) {
-            ant_track(e->dev_type, e->dev_num, e->trans_type);
-        } else {
-            ant_connect(e->dev_type, e->dev_num, e->trans_type);
-            vTaskDelay(pdMS_TO_TICKS(50));
-        }
-    }
+    ov_sensrun_start();
     size_t nch;
     const ant_channel_t *ch = ant_channels(&nch);
     ant_sensors_t v;
@@ -491,6 +484,7 @@ void app_main(void)
 
         net_tick();                      /* before the ride's writes: a ride that starts closes the link first */
         ui_tick(now / 1000);
+        ov_sensrun_tick();               /* paired sensors that take turns, the activity they belong to */
         ov_clock_sync();                 /* the date of new files */
         shifting_tick();                 /* asks a Di2 for its gear counts */
         if (ride_recording()) health_tick();   /* calories, time in zones */

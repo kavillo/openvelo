@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define MAP_ZOOM_MIN 14         /* openvelo: 500 m scale bar at most */
+#define MAP_ZOOM_MIN 10         /* openvelo: 5 km scale bar at most */
 #define MAP_ZOOM_MAX 18         /* openvelo: 20 m scale bar, only by hand */
 #define MAP_ZOOM_NORMAL 16      /* openvelo: 100 m scale bar */
 #define MAP_ZOOM_MANUAL_MS 60000u

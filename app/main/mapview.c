@@ -52,9 +52,14 @@ static const char *TAG = "mapview";
 #define ZOOM_MIN     MAP_ZOOM_MIN
 #define ZOOM_MAX     MAP_ZOOM_MAX
 #define ZOOM_DEFAULT MAP_ZOOM_NORMAL
+#define ALL_ROADS_ZOOM 14        /* 500 m scale bar; further out main roads only: the others cover the map and take long to read */
 #define MOVE_PX      12          /* re-render once the position moved this far */
 #define REFRESH_MS   500
 #define TRAIL_REFRESH_MS 5000    /* new trail points alone re-render at most this often */
+#define WHOLE_REFRESH_MS 5000    /* the whole route: the rider moves on it at most this often */
+#define WHOLE_MOVE_PX 3
+#define WHOLE_MARGIN 20          /* free pixels around it: the ends and the arrow are drawn over their points */
+#define TAP_MOVE 20              /* pixels: a finger that moved more is a drag */
 #define RECENTER_IDLE_MS 10000   /* after a drag, the map goes back to the position once the GPS moves and this long passed */
 #define RECENTER_MOVE_M  5.0     /* a fix this far from the last one counts as moving */
 
@@ -262,7 +267,7 @@ typedef struct { int32_t x0, x1, y0, y1; int w, h; uint16_t *out; mapview_snap_c
 static SemaphoreHandle_t s_job_mtx;
 static snap_job_t s_job;
 static bool s_job_pending;
-/* True only while a snapshot is drawn (under s_mtx, so never during a live render): thin roads without casing,
+/* True only while a snapshot, the whole route or a map further out than ALL_ROADS_ZOOM is drawn (under s_mtx, so never during another render): thin roads without casing,
  * minor roads only from zoom 15, no woods and meadows, no street names. The live map is not touched. */
 static bool s_snap;
 static bool s_visible;
@@ -349,12 +354,15 @@ static volatile bool s_busy;          /* render in progress (refresh_cb waits fo
 static double s_gps_lat, s_gps_lon;   /* last GPS fix, used when the override is removed */
 #define TURN_ZOOM 17
 static bool s_turn_near, s_turn_zoomed;   /* under the LVGL lock */
+/* A tap on the map shows the whole route, north up; s_zoom goes on as if it did not, for the way back. Set under the LVGL lock. */
+static volatile bool s_whole;
 static uint8_t s_before_turn;
 
 /* what the front buffer shows */
 static double s_shown_lat, s_shown_lon;
 static uint8_t s_shown_zoom;
-static bool s_shown;
+static bool s_shown, s_shown_whole;
+static double s_shown_gps_lat, s_shown_gps_lon;   /* where the arrow is in it */
 static char s_status[64] = "no position";
 
 /* ---- WGS-84 -> GCJ-02 (the usual "eviltransform") ------------------------ */
@@ -714,7 +722,7 @@ static void joint_disc(float fx, float fy, int width, uint16_t c, uint8_t prio)
  * Lines not listed keep the width of their style. */
 static int line_width(const style_t *st, uint8_t zoom)
 {
-    static const uint8_t k_width[][MAP_ZOOM_MAX - MAP_ZOOM_MIN + 1] = {
+    static const uint8_t k_width[][MAP_ZOOM_MAX - ALL_ROADS_ZOOM + 1] = {
         [L_MOTORWAY]    = { 3, 5, 6, 8, 10 },
         [L_PRIMARY]     = { 3, 5, 6, 8, 10 },
         [L_SECONDARY]   = { 2, 4, 5, 7, 9 },
@@ -727,7 +735,7 @@ static int line_width(const style_t *st, uint8_t zoom)
         [L_WATER]       = { 2, 3, 4, 4, 5 },
     };
     if (st->width <= 1 || st->layer >= sizeof k_width / sizeof *k_width) return st->width;   /* railways, streams */
-    int z = zoom < MAP_ZOOM_MIN ? 0 : zoom > MAP_ZOOM_MAX ? MAP_ZOOM_MAX - MAP_ZOOM_MIN : zoom - MAP_ZOOM_MIN;
+    int z = zoom < ALL_ROADS_ZOOM ? 0 : zoom > MAP_ZOOM_MAX ? MAP_ZOOM_MAX - ALL_ROADS_ZOOM : zoom - ALL_ROADS_ZOOM;
     int w = k_width[st->layer][z];
     return w ? w : st->width;
 }
@@ -1018,7 +1026,7 @@ static void screen_point(double x, double y, double cx20, double cy20, float sca
 }
 
 /* The <wpt> of the loaded GPX: a pin (head + tail, colours swap at night) and its name, drawn over the route. */
-static void draw_waypoints(double cx20, double cy20, uint8_t zoom, double dx, double dy)
+static void draw_waypoints(double cx20, double cy20, uint8_t zoom, double dx, double dy, bool names)
 {
     static ov_climb_wpt_t *wpt;   /* under s_mtx; PSRAM, taken on first use */
     if (!wpt) wpt = heap_caps_malloc(OV_WPT_MAX * sizeof *wpt, MALLOC_CAP_SPIRAM);
@@ -1041,7 +1049,7 @@ static void draw_waypoints(double cx20, double cy20, uint8_t zoom, double dx, do
         uint16_t fill = s_dark ? RGB(0x14, 0x17, 0x1c) : RGB(0xff, 0xff, 0xff);
         uint16_t edge = s_dark ? RGB(0x2d, 0x34, 0x3e) : RGB(0x14, 0x18, 0x1d);
         uint16_t ink = s_dark ? RGB(0xf2, 0xf5, 0xf8) : RGB(0x14, 0x18, 0x1d);
-        mapnames_label(s_back, s_prio, sx + 11, sy - 21, wpt[i].name, fill, edge, ink, P_POINT);
+        if (names) mapnames_label(s_back, s_prio, sx + 11, sy - 21, wpt[i].name, fill, edge, ink, P_POINT);
     }
 }
 
@@ -1365,6 +1373,26 @@ static void snapshot_run(const snap_job_t *j)
     ui_unlock();
 }
 
+/* Centre and zoom that show all of the loaded route; false without one. */
+static bool whole_view(double *lat, double *lon, uint8_t *zoom)
+{
+    const int32_t *x, *y;
+    route_lock();
+    size_t n = route_points(&x, &y);
+    int32_t x0 = INT32_MAX, x1 = INT32_MIN, y0 = INT32_MAX, y1 = INT32_MIN;
+    for (size_t i = 0; i < n; i++) {
+        x0 = LV_MIN(x0, x[i]); x1 = LV_MAX(x1, x[i]);
+        y0 = LV_MIN(y0, y[i]); y1 = LV_MAX(y1, y[i]);
+    }
+    route_unlock();
+    if (!n) return false;
+    double cx, cy;
+    *zoom = ov_fit_view(x0, x1, y0, y1, s_w, s_h, WHOLE_MARGIN, OV_FIT_ZMIN, OV_FIT_ZMAX, &cx, &cy);
+    *lat = mapfile_py_to_lat(cy, 20);
+    *lon = mapfile_px_to_lon(cx, 20);
+    return true;
+}
+
 static void render_task(void *arg)
 {
     snap_job_t job;
@@ -1384,11 +1412,13 @@ again:
         if (!s_have_pos || !s_back || (!s_nmaps && !route_loaded())) { xSemaphoreGive(s_mtx); continue; }
         s_busy = true;
         double lat = s_lat, lon = s_lon;
-        uint8_t zoom = s_zoom;
+        uint8_t live = s_zoom, zoom = live;
         int32_t w = s_w, h = s_h;
+        bool asked = s_whole, whole = asked && whole_view(&lat, &lon, &zoom);
+        double gps_lat = s_gps_lat, gps_lon = s_gps_lon;
         s_dark = theme_current() == THEME_DARK;
         float heading = s_heading;
-        bool heading_up = s_heading_up;
+        bool heading_up = s_heading_up && !whole;
         rotate_view(heading_up ? heading : 0, heading_up);
         pick_maps(lat, lon);
         uint32_t stored = stored_layers(), layers = (stored | LAYERS_ALWAYS) & ~LAYERS_NEVER;
@@ -1401,6 +1431,8 @@ again:
         int tiles = 0;
         uint32_t ways = 0;
         double gcj_dx = 0, gcj_dy = 0;   /* route shift on a GCJ-02 map */
+        bool far = whole || zoom < ALL_ROADS_ZOOM;
+        s_snap = far;                    /* main roads only: quicker, and the route stands out */
         for (int i = 0; i < s_nmaps; i++) {
             tiles += render_map(&s_maps[i], lat, lon, zoom, layers);
             ways += s_maps[i].mf.ways - s_maps[i].mf.filtered;   /* drawn ways */
@@ -1411,17 +1443,18 @@ again:
                 gcj_dy = mapfile_lat_to_py(glat, 20) - mapfile_lat_to_py(lat, 20);
             }
         }
+        s_snap = false;
         uint32_t route_gen = route_generation() + (ov_back_generation() << 16), trail_gen = trail_generation();
         draw_trail(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy);
         if (route_loaded()) draw_route(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy,
                                        route_done_m());
-        if (route_loaded()) draw_waypoints(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy);
+        if (route_loaded()) draw_waypoints(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy, !far);
         draw_back(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy);
         mapnames_draw(s_back, s_prio, P_ROUTE_CASING, s_dark ? RGB(0xe8, 0xe8, 0xe8) : RGB(0x22, 0x22, 0x22), bg);
         float mx = w / 2.0f, my = s_mid_y;
-        if (s_panned) {   /* the arrow stays on the real position, which is no longer at its usual place */
-            double dx = mapfile_lon_to_px(s_gps_lon, zoom) - mapfile_lon_to_px(lon, zoom);
-            double dy = mapfile_lat_to_py(s_gps_lat, zoom) - mapfile_lat_to_py(lat, zoom);
+        if (s_panned || whole) {   /* the arrow stays on the real position, which is no longer at its usual place */
+            double dx = mapfile_lon_to_px(gps_lon, zoom) - mapfile_lon_to_px(lon, zoom);
+            double dy = mapfile_lat_to_py(gps_lat, zoom) - mapfile_lat_to_py(lat, zoom);
             double th = heading_up ? heading * M_PI / 180.0 : 0;
             mx += (float)(dx * cos(th) + dy * sin(th));
             my -= (float)(dx * sin(th) - dy * cos(th));
@@ -1436,6 +1469,9 @@ again:
             s_shown_lat = lat;
             s_shown_lon = lon;
             s_shown_zoom = zoom;
+            s_shown_whole = asked;
+            s_shown_gps_lat = gps_lat;
+            s_shown_gps_lon = gps_lon;
             s_shown_heading = heading;
             s_shown_heading_up = heading_up;
             s_arrow_pct = heading_up ? POS_PCT_AHEAD : 50;
@@ -1459,7 +1495,7 @@ again:
         }
         ui_unlock();
         s_busy = false;
-        if (s_zoom != zoom || w != s_w || h != s_h) goto again;   /* zoomed / resized meanwhile */
+        if (s_whole != asked || (!asked && s_zoom != live) || w != s_w || h != s_h) goto again;   /* zoomed / resized meanwhile */
         if (dragged_from(lat, lon)) {
             vTaskDelay(pdMS_TO_TICKS(20));   /* a moment for the interface, which needs s_mtx to follow the finger */
             goto again;
@@ -1498,6 +1534,7 @@ static void off_map_show(TickType_t wait)
 static void sync_recenter_btn(void);
 static void sync_route_btn(void);
 static void sync_map_btns(void);
+static void whole_set(bool on);
 
 /* Re-render when the centre drifted or the zoom changed (LVGL task). */
 static void refresh_cb(lv_timer_t *t)
@@ -1509,20 +1546,27 @@ static void refresh_cb(lv_timer_t *t)
     sync_recenter_btn();
     sync_route_btn();
     sync_map_btns();
+    if (s_whole && !route_loaded()) whole_set(false);
     if (!s_visible || !s_task || s_busy) return;
     xSemaphoreTake(s_mtx, portMAX_DELAY);
-    bool need = s_have_pos && (!s_shown || s_shown_zoom != s_zoom || s_shown_dark != (theme_current() == THEME_DARK)
+    bool whole = s_whole;
+    bool need = s_have_pos && (!s_shown || s_shown_whole != whole || s_shown_dark != (theme_current() == THEME_DARK)
                                || s_shown_layers != stored_layers() || s_shown_names != names_off() || s_shown_route != route_generation() + (ov_back_generation() << 16)
-                               || s_shown_heading_up != s_heading_up
-                               || angle_diff(s_shown_heading, s_heading) > HEADING_REDRAW);
-    if (s_have_pos && !need) {
+                               || (!whole && (s_shown_zoom != s_zoom || s_shown_heading_up != s_heading_up
+                                              || angle_diff(s_shown_heading, s_heading) > HEADING_REDRAW)));
+    if (s_have_pos && !need && whole) {   /* only the rider moves on it */
+        double dx = mapfile_lon_to_px(s_gps_lon, s_shown_zoom) - mapfile_lon_to_px(s_shown_gps_lon, s_shown_zoom);
+        double dy = mapfile_lat_to_py(s_gps_lat, s_shown_zoom) - mapfile_lat_to_py(s_shown_gps_lat, s_shown_zoom);
+        need = (hypot(dx, dy) >= WHOLE_MOVE_PX || angle_diff(s_shown_heading, s_heading) > HEADING_REDRAW)
+               && esp_timer_get_time() - s_shown_at > (int64_t)WHOLE_REFRESH_MS * 1000;
+    } else if (s_have_pos && !need) {
         double dx = mapfile_lon_to_px(s_lon, s_zoom) - mapfile_lon_to_px(s_shown_lon, s_zoom);
         double dy = mapfile_lat_to_py(s_lat, s_zoom) - mapfile_lat_to_py(s_shown_lat, s_zoom);
         need = fabs(dx) > MOVE_PX || fabs(dy) > MOVE_PX;
     }
     /* the trail grew (or was reset) without the centre moving much: the
      * marker's tail catches up now and then rather than every second */
-    if (s_have_pos && !need && s_shown_trail != trail_generation()) {
+    if (s_have_pos && !need && !whole && s_shown_trail != trail_generation()) {
         need = esp_timer_get_time() - s_shown_at > (int64_t)TRAIL_REFRESH_MS * 1000;
     }
     xSemaphoreGive(s_mtx);
@@ -1565,6 +1609,7 @@ static void zoom_out_cb(lv_event_t *e) { mapview_zoom_by(-1); }
 
 static void compass_cb(lv_event_t *e)
 {
+    if (s_whole) { whole_set(false); return; }   /* always north up there: a tap as anywhere else */
     s_heading_up = !s_heading_up;
     if (s_visible && s_task) xTaskNotifyGive(s_task);
 }
@@ -1591,11 +1636,42 @@ static lv_obj_t *zoom_button(lv_obj_t *parent, const lv_image_dsc_t *icon, lv_ev
 static lv_obj_t *s_btn_in, *s_btn_out, *s_btn_recenter, *s_btn_route_off;
 static int s_zoom_btn_theme = -1, s_route_btn_theme = -1;   /* the theme their colours were set for */
 
+/* The whole route, or the usual view again (LVGL task). Zoom buttons have no use there. */
+static void whole_set(bool on)
+{
+    if (s_whole == on) return;
+    if (on && s_panned) mapview_recenter();   /* a dragged map: the way back is to the rider */
+    s_whole = on;
+    lv_obj_set_hidden(s_btn_in, on || !s_attached);
+    lv_obj_set_hidden(s_btn_out, on || !s_attached);
+    if (s_visible && s_task) xTaskNotifyGive(s_task);
+}
+
+static lv_point_t s_press;
+static bool s_dragged;                   /* the finger went away from where it came down */
+
+static void press_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_indev_get_point(lv_indev_active(), &s_press);
+    s_dragged = false;
+}
+
+static void tap_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_dragged || !route_loaded()) return;
+    whole_set(!s_whole);
+}
+
 /* Dragging the map moves the centre (LVGL task). Screen drag -> metres, turned by the heading in heading-up view. */
 static void pan_cb(lv_event_t *e)
 {
     (void)e;
     lv_point_t v;
+    lv_indev_get_point(lv_indev_active(), &v);
+    if (LV_ABS(v.x - s_press.x) > TAP_MOVE || LV_ABS(v.y - s_press.y) > TAP_MOVE) s_dragged = true;
+    if (s_whole) return;                 /* all of it is in sight */
     lv_indev_get_vect(lv_indev_active(), &v);
     if (!v.x && !v.y) return;
     xSemaphoreTake(s_mtx, portMAX_DELAY);
@@ -1619,6 +1695,7 @@ static void pan_cb(lv_event_t *e)
 void mapview_recenter(void)
 {
     if (!s_mtx) return;   /* the map is not created yet */
+    whole_set(false);
     xSemaphoreTake(s_mtx, portMAX_DELAY);
     s_panned = false;
     if (s_have_pos && !s_override) { s_lat = s_gps_lat; s_lon = s_gps_lon; }
@@ -1879,7 +1956,9 @@ lv_obj_t *mapview_create(lv_obj_t *parent, int32_t y, int32_t w, int32_t h)
     s_btn_in = zoom_button(parent, &ov_icon_plus_22, zoom_in_cb, 0, 0);
     s_btn_out = zoom_button(parent, &ov_icon_minus_22, zoom_out_cb, 0, 0);
     lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_canvas, press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_canvas, pan_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(s_canvas, tap_cb, LV_EVENT_CLICKED, NULL);
     s_btn_recenter = lv_button_create(parent);
     lv_obj_set_style_bg_color(s_btn_recenter, theme_colors()->accent, 0);
     lv_obj_set_style_radius(s_btn_recenter, 16, 0);
@@ -1954,6 +2033,7 @@ static lv_obj_t **map_objs(size_t *n)
 void mapview_attach(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h)
 {
     if (!s_canvas) return;
+    if (!s_attached || lv_obj_get_parent(s_canvas) != parent) s_whole = false;   /* placed again on its page (a pause, a resume): as it was */
     if (w > s_max_w) w = s_max_w;
     if (h > s_max_h) h = s_max_h;
     if (w < 80) w = 80;
@@ -1982,6 +2062,8 @@ void mapview_attach(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h
     lv_obj_set_style_line_color(s_scale_line, theme_colors()->fg, 0);
     place_widgets();
     lv_obj_set_hidden(s_nomap, s_tiles);
+    lv_obj_set_hidden(s_btn_in, s_whole);
+    lv_obj_set_hidden(s_btn_out, s_whole);
     lv_obj_set_hidden(s_btn_recenter, !s_panned);
     recenter_place();
     sign_place();
@@ -2001,6 +2083,7 @@ void mapview_detach(void)
     if (!s_canvas) return;
     s_attached = false;
     s_visible = false;
+    s_whole = false;
     mapview_sign_hide();
     size_t n;
     lv_obj_t **o = map_objs(&n);
@@ -2028,6 +2111,7 @@ void mapview_set_visible(bool visible)
 void mapview_zoom_by(int delta)
 {
     ui_lock();
+    whole_set(false);
     int z = (int)s_zoom + delta;
     if (z < ZOOM_MIN) z = ZOOM_MIN;
     if (z > ZOOM_MAX) z = ZOOM_MAX;

@@ -30,7 +30,7 @@ CELL = (204, 254)                                      # the rows of the arrow i
 
 
 class Sim(p.Sim):
-    def __init__(self, directions=b"2", backwards=False, route=ROUTE):
+    def __init__(self, directions=b"2", backwards=False, route=ROUTE, load=True):
         self.tmp = tempfile.TemporaryDirectory()
         d = os.path.join(self.tmp.name, "openvelo")
         os.makedirs(os.path.join(d, "config"))
@@ -51,7 +51,7 @@ class Sim(p.Sim):
         with open(self.log, "w") as log:
             self.p = g.subprocess.Popen([os.path.join(g.APP, "sim_app"), self.tmp.name, track], stdin=g.subprocess.PIPE,
                                         stdout=g.subprocess.PIPE, stderr=log, cwd=g.ROOT,
-                                        env=dict(os.environ, OV_SIM_ROUTE="bends.gpx"))
+                                        env=dict(os.environ, OV_SIM_ROUTE="bends.gpx" if load else "none.gpx"))
         self.cmd("v 0")
 
     def tones(self):                                   # of the turns; the start of a ride has the same one
@@ -74,7 +74,7 @@ def then(raw): return e.blue(raw, 194, 220, 40, 64) > 0.4   # the smaller square
 def then_small(raw): return e.blue(raw, 86, 112, 48, 74) > 0.4   # the same on the card with the arrow only
 
 
-CARDS, ZOOM = (190, 212), (244, 266)                   # the rows of the switches "Turn cards" and "Zoom at turns" of the activity
+CARDS, ZOOM = 0, 1                                    # the switches "Turn cards" and "Zoom at turns" of the activity, one under the other
 
 
 def never(s, what, test, frames):                      # a screen that must not come
@@ -220,13 +220,20 @@ def off(s):                                            # directions off: the cel
     never(s, "a card with the directions off", card, 40)
 
 
-def switch_off(s, rows):                               # a switch of the activity, then a ride from the start of the route
+def switches(raw):                                     # the middle rows of the blue switches under the title; the list does not always stop at the same place
+    on = [y for y in range(72, 316) if e.blue(raw, 182, 194, y, y + 1) > 0.5]
+    tops = [y for y in on if y - 1 not in on]
+    return [y + 11 for y in tops if y + 11 in on]
+
+
+def switch_off(s, which):                               # a switch of the activity, then a ride from the start of the route
     e.open_activity(s)
     s.drag(120, 280, 120, 150)                         # on to the two switches
     s.shot_to("activity")
-    assert all(e.blue(s.step(), 190, 234, *r) > 0.2 for r in (CARDS, ZOOM)), "the switches are not on"
-    s.tap(210, sum(rows) // 2)
-    s.until("switched off", lambda r: e.blue(r, 190, 234, *rows) == 0)
+    rows = switches(s.step())[-2:]                     # "Auto pause" may be in sight above them
+    assert len(rows) == 2 and rows[1] - rows[0] == 54, "the switches are not on: %s" % rows
+    s.tap(210, rows[which])
+    s.until("switched off", lambda r: switches(r)[-1:] == [rows[1 - which]] and rows[which] not in switches(r))
     s.key(2)                                           # the ride starts, the menus close
     s.cmd("r")
     s.wait(5)

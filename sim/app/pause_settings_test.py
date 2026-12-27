@@ -41,6 +41,7 @@ def pause(s):
     shot(s, "0 ride")
     s.cmd(RIDE)
     s.until("the pause page", paused)
+    assert e.dark(s.step(), 60, 180, 32, 48) > 40, "the name of the activity is missing"
 
 
 def settings(s):

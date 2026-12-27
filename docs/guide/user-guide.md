@@ -84,7 +84,7 @@ Wi-Fi networks are saved in Settings > Connections > Wi-Fi networks ("Add from p
 ## Control centre and pause menu
 
 - **Control centre**: tiles for lock, theme (day/night), sound mute (grey when all sounds are off) and power off or restart.
-- **Pause menu**: route, sensors, lock, settings, and a tile to hide or show points of interest on the map *(not yet tried on the device)*.
+- **Pause menu**: the name of the activity and the time of the ride at the top; under them route, sensors, lock, settings, and a tile to hide or show points of interest on the map *(not yet tried on the device)*.
 
 ## Settings
 

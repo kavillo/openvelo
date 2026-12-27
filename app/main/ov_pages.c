@@ -3264,7 +3264,7 @@ static void pause_end_async(void *u)
 }
 static void pause_end_cb(lv_event_t *e) { (void)e; lv_async_call(pause_end_async, NULL); }
 
-#define PAUSE_TILE_H 50   /* two rows of icon tiles, the end and resume buttons and the title fit the page */
+#define PAUSE_TILE_H 46   /* two rows of icon tiles, the end and resume buttons and the title fit the page */
 static lv_obj_t *tile(lv_obj_t *parent, const lv_image_dsc_t *ic, lv_event_cb_t cb)
 {
     lv_obj_t *t = plain(parent);
@@ -3289,8 +3289,17 @@ static void pause_build(lv_obj_t *root, int arg)
 {
     (void)arg;
     lv_obj_t *col = list_area(root, 0, PAGE_H);
-    lv_obj_set_style_pad_top(col, 10, 0);
-    s_pause_lbl = lbl(col, &lv_font_montserrat_14, &theme_st_muted);
+    lv_obj_set_style_pad_top(col, 4, 0);
+    lv_obj_t *head = plain(col);   /* the activity and, right under it, the state */
+    lv_obj_set_size(head, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_COLUMN);
+    const ov_profile_t *act = ov_profile(ov_profile_current());
+    lv_obj_t *name = lbl(head, &lv_font_montserrat_14, &theme_st_text);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);   /* a long name: one line, then dots */
+    lv_obj_set_size(name, LV_PCT(100), lv_font_get_line_height(ui_font(&lv_font_montserrat_14)));
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(name, act ? act->name : "");
+    s_pause_lbl = lbl(head, &lv_font_montserrat_14, &theme_st_muted);
     lv_obj_set_width(s_pause_lbl, LV_PCT(100));
     lv_obj_set_style_text_align(s_pause_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(s_pause_lbl, "");

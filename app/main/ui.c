@@ -231,6 +231,7 @@ static void build_data_pages(lv_obj_t *scr)
 {
     mapview_detach();   /* it lives in one of the pages deleted below */
     bool on_climb = s_climb_page >= 0 && s_page_idx == s_climb_page;
+    int cur_dp = !on_climb && s_page_idx >= PAGE_FIRST_DATA && s_page_idx < s_npages ? s_dp_of_page[s_page_idx] : -1;
     int back = s_climbauto.prev, back_dp = back >= PAGE_FIRST_DATA && back < s_npages ? s_dp_of_page[back] : -1;
     for (int p = 0; p <= CFG_PAGES; p++) {
         if (s_dp[p].cont) datapage_delete(&s_dp[p]);
@@ -256,6 +257,9 @@ static void build_data_pages(lv_obj_t *scr)
         if (i != s_climb_page && (back < 0 || s_dp_of_page[i] == back_dp)) back = i;
     }
     if (on_climb) s_page_idx = s_climb_page >= 0 ? s_climb_page : back;   /* the callers show it (set_ring) */
+    for (int i = PAGE_FIRST_DATA; cur_dp >= 0 && i < s_npages; i++) {   /* settings changed in a pause: the page before it may be gone */
+        if (s_dp_of_page[i] == cur_dp) { s_page_idx = i; break; }
+    }
     ov_climbauto_pages_rebuilt(&s_climbauto, back);
     if (s_prog) {   /* above the new pages, in the colours of the theme */
         lv_obj_delete(s_prog);
@@ -344,7 +348,7 @@ static void data_refresh_cb(lv_timer_t *t)
     auto_theme_tick();
     if (s_page_idx == PAGE_IDLE) {
         home_route_refresh();
-    } else if (s_page_idx >= PAGE_FIRST_DATA && s_page_idx < s_npages) {
+    } else if (s_page_idx >= PAGE_FIRST_DATA && s_page_idx < s_npages && !ov_pages_active()) {   /* covered in a pause: the editor may be changing the layout this page was built from */
         datapage_refresh(&s_dp[s_dp_of_page[s_page_idx]]);
         char ses[16];
         fmt_session(ses, sizeof ses);
@@ -1186,7 +1190,9 @@ static void strips_tick_cb(lv_timer_t *t)
     bool moving_in_pause = s_mode == RIDE_PAUSED && !ride_auto_paused() && g.valid && g.speed_kmh > 6.0f;
     move_s = moving_in_pause ? move_s + 1 : 0;
     if (s_mode != RIDE_PAUSED) move_asked = false;
-    if (move_s >= 3 && !move_asked && !s_popup) {
+    /* not over the settings while the rider uses them: back on the pause page, or once the screen is left alone */
+    bool busy = ov_pages_pause_settings() && lv_display_get_inactive_time(NULL) < 30000;
+    if (move_s >= 3 && !move_asked && !s_popup && !busy) {
         /* once per pause: asking again after "Resta in pausa" would nag */
         move_asked = true;
         static const dlg_btn_t b[] = { { "Riprendi", B_MAIN, DA_RESUME }, { "Resta in pausa", B_SOFT, DA_CANCEL } };

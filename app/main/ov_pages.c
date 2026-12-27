@@ -82,7 +82,7 @@
 #define ROW_H2 54
 #define ROW_NAV_H 50
 #define ROW_COMPACT_H 40
-#define MAX_DEPTH 8
+#define MAX_DEPTH 10   /* the longest way: pause, settings, activities, one, its bike, bikes, one, name, keyboard */
 #define MAX_ROUTES 32
 #define MAX_HIST 30
 
@@ -207,6 +207,7 @@ static void rebuild_top(void);
 static void bikes_build(lv_obj_t *root, int arg);
 static void bike_edit_build(lv_obj_t *root, int idx);
 static void pause_build(lv_obj_t *root, int arg);
+static void settings_build(lv_obj_t *root, int arg);
 static void diag_build(lv_obj_t *root, int arg);
 static bool edit_deselect(void);
 static void first_lang_build(lv_obj_t *root, int arg);
@@ -316,6 +317,7 @@ static void uflow_build(lv_obj_t *root, int arg);
 static void uflow_back_async(void *u);
 
 bool ov_pages_active(void) { return s_depth > 0; }
+bool ov_pages_pause_settings(void) { return s_depth > 1 && s_st[0].build == pause_build && s_st[1].build == settings_build; }
 bool ov_pages_news_open(void) { return !s_depth && s_dlg && s_dlg_news; }
 
 void ov_pages_close_all(void)
@@ -389,6 +391,14 @@ static void title_bar(lv_obj_t *root, const char *text)
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(l, 1);
     lv_obj_add_event_cb(t, back_cb, LV_EVENT_CLICKED, NULL);
+}
+
+/* Settings also open from the pause page: what would break the recording waits for the end of the ride. */
+static bool in_ride(void) { return ride_mode() != RIDE_IDLE; }
+static bool ride_gate(void)   /* false, and says why, during a ride */
+{
+    if (in_ride()) ui_toast_icon(UI_TOAST_INFO, "Finisci prima la corsa");
+    return !in_ride();
 }
 
 /* ---- confirmation window ----------------------------------------------------- */
@@ -2563,7 +2573,7 @@ static void bike_del(int i)
 {
     char msg[120];
     const ov_bike_t *b = ov_bike(i);
-    if (!b) return;
+    if (!b || !ride_gate()) return;
     snprintf(msg, sizeof msg, "%s", b->name);
     confirm("Eliminare?", msg, "Elimina", true, bike_del_ok, i);
 }
@@ -3244,6 +3254,8 @@ static void pause_poi_cb(lv_event_t *e)
     lv_async_call(pause_poi_async, NULL);
 }
 static void pause_route_cb(lv_event_t *e) { (void)e; lv_async_call(pause_route_async, NULL); }
+static void pause_set_async(void *u) { (void)u; ov_pages_open_settings(); }
+static void pause_set_cb(lv_event_t *e) { (void)e; lv_async_call(pause_set_async, NULL); }
 static void pause_end_async(void *u)
 {
     (void)u;
@@ -3290,7 +3302,7 @@ static void pause_build(lv_obj_t *root, int arg)
     lv_obj_t *gap = plain(col);
     lv_obj_set_size(gap, 1, 1);
     lv_obj_set_flex_grow(gap, 1);
-    /* icons only, two and two */
+    /* icons only, two and three */
     lv_obj_t *row = plain(col);
     lv_obj_set_size(row, LV_PCT(100), PAUSE_TILE_H);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
@@ -3302,6 +3314,7 @@ static void pause_build(lv_obj_t *root, int arg)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, GAP, 0);
     tile(row, &ov_icon_lock_22, pause_lock_cb);
+    lv_image_set_scale(lv_obj_get_child(tile(row, &ov_icon_gear_17, pause_set_cb), 0), 256 * 22 / 17);   /* as big as the others */
     bool poi_idle = !mapview_any_poi_on();   /* every point layer is off in the settings: nothing to hide, grey tile */
     lv_obj_t *pt = tile(row, config_get()->map_poi_hidden && !poi_idle ? &ov_icon_pinoff_22 : &ov_icon_pin_22, pause_poi_cb);
     if (poi_idle) {
@@ -4641,6 +4654,7 @@ static void act_del_ok(int p)
 static void act_del_cb(lv_event_t *e)
 {
     int p = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!ride_gate()) return;
     confirm("Eliminare?", ov_profile(p)->name, "Elimina", true, act_del_ok, p);
 }
 
@@ -4674,6 +4688,10 @@ static void act_shown_cb(lv_event_t *e)
 {
     lv_obj_t *sw = lv_event_get_target(e);
     int p = (int)(intptr_t)lv_event_get_user_data(e);
+    if (p == ov_profile_current() && !lv_obj_has_state(sw, LV_STATE_CHECKED) && !ride_gate()) {   /* hiding it would select another one */
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+        return;
+    }
     if (!ov_profile_set_shown(p, lv_obj_has_state(sw, LV_STATE_CHECKED))) {
         lv_obj_add_state(sw, LV_STATE_CHECKED);
         ui_toast_icon(UI_TOAST_INFO, "Almeno una resta nella Home");
@@ -5047,7 +5065,7 @@ static void placenames_cb(lv_event_t *e)
 
 #include "ov_mappages.inc"
 static void maps_async(void *u) { (void)u; push(maps_build, 0, NULL, NULL); }
-static void maps_cb(lv_event_t *e) { (void)e; lv_async_call(maps_async, NULL); }
+static void maps_cb(lv_event_t *e) { (void)e; if (ride_gate()) lv_async_call(maps_async, NULL); }
 
 static void map_set_build(lv_obj_t *root, int arg)
 {
@@ -5447,6 +5465,7 @@ static void diag_async(void *u)
 }
 static void diag_cb(lv_event_t *e) { (void)e; lv_async_call(diag_async, NULL); }
 
+static const char k_after_ride[] = "Il resto si apre a fine corsa.";   /* System and Connections during a ride */
 static char s_sys_ver[OV_NEWVER_LEN];   /* the new version in the row, "" = none */
 static void system_set_build(lv_obj_t *root, int arg)
 {
@@ -5454,6 +5473,12 @@ static void system_set_build(lv_obj_t *root, int arg)
     ov_newver_available(esp_app_get_description()->version, s_sys_ver);
     title_bar(root, "Sistema");
     lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    if (in_ride()) {
+        val_row(list, "Informazioni", NULL, "", about_cb, NULL);
+        val_row(list, "Diagnostica", NULL, "", diag_cb, NULL);
+        note(list, k_after_ride);
+        return;
+    }
     if (!ov_store_ready()) val_row(list, "Prepara la memoria", NULL, "", store_cb, NULL);
     if (OV_USB_DISK) val_row(list, "Disco USB", NULL, "", usb_cb, NULL);
     val_row(list, "Azzera statistiche", NULL, "", stats_cb, NULL);
@@ -5469,7 +5494,7 @@ static void system_set_tick(void)
 {
     char v[OV_NEWVER_LEN];
     ov_newver_available(esp_app_get_description()->version, v);
-    if (!s_dlg && strcmp(v, s_sys_ver)) rebuild_top();
+    if (!s_dlg && !in_ride() && strcmp(v, s_sys_ver)) rebuild_top();
 }
 static void system_set_async(void *u) { (void)u; push(system_set_build, 0, system_set_tick, NULL); }
 static void system_set_cb(lv_event_t *e) { (void)e; lv_async_call(system_set_async, NULL); }
@@ -5731,7 +5756,7 @@ static void wifi_run_async(void *u)
     if (!set.n) { ui_toast_icon(UI_TOAST_INFO, "Nessuna rete salvata."); return; }
     push(wifi_run_build, (int)(intptr_t)u, wifi_run_tick, wifi_run_close);
 }
-static void wifi_run_cb(lv_event_t *e) { lv_async_call(wifi_run_async, lv_event_get_user_data(e)); }
+static void wifi_run_cb(lv_event_t *e) { if (ride_gate()) lv_async_call(wifi_run_async, lv_event_get_user_data(e)); }
 
 static void wifi_forget_ok(int i)
 {
@@ -6008,6 +6033,12 @@ static void services_build(lv_obj_t *root, int arg)
     (void)arg;
     title_bar(root, "Connessioni");
     lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    if (in_ride()) {   /* no radio is switched on or off next to the open ride file */
+        s_phone_drawn = phone_look();
+        val_row(list, "Notifiche", NULL, "", notif_cb, NULL);
+        note(list, k_after_ride);
+        return;
+    }
     tog_row(list, "Wi-Fi", config_get()->wifi_on, wifi_sw_cb, NULL);
     {
         char c[16];

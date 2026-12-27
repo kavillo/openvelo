@@ -87,3 +87,5 @@ Source: **mapsforge/mapsforge** `tag-mapping.xml`, LGPL-3.0-or-later (compatible
 - `gps.c/.h` (modified, 2026-12-23): a request for time or GPS data waits its turn while another task's is under way, instead of failing.
 - `utc.c/.h` (modified, 2026-12-23): `utc_from_network`, the time that may be sent to the receiver by itself (not the nRF RTC).
 - `wifi_aid.c/.h` (modified, 2026-12-16): `wifi_aid_claim` / `wifi_aid_release`, so the map download can hold the radio under the same busy flag. 2026-12-22: the link up/down events are also reported to `ov_conn`, for the status bar icon. 2026-12-23: `wifi_aid_claim` / `wifi_aid_release` removed, the radio is claimed, turned on, joined and turned off through `ov_net`. 2026-12-23: name and password are no longer passed in, the job picks the network among the saved ones (the linked one, else the strongest nearby). 2026-12-23: the network time on its own (`wifi_aid_ntp`), also for the automatic updates (`ov_autosync_esp.c`).
+
+`trip.c`: when the length of the automatic lap changes during a ride, what was ridden so far is one lap (2026-12-27).

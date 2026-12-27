@@ -84,9 +84,11 @@ Wi-Fi networks are saved in Settings > Connections > Wi-Fi networks ("Add from p
 ## Control centre and pause menu
 
 - **Control centre**: tiles for lock, theme (day/night), sound mute (grey when all sounds are off) and power off or restart.
-- **Pause menu**: route, sensors, lock, and a tile to hide or show points of interest on the map *(not yet tried on the device)*.
+- **Pause menu**: route, sensors, lock, settings, and a tile to hide or show points of interest on the map *(not yet tried on the device)*.
 
 ## Settings
+
+**During a ride** *(tried in the simulator only)*: pause and tap the gear. The ride stays paused until you resume it. If you move meanwhile, "Resume the ride?" waits until you are back on the pause page, or until you have not touched the screen for 30 seconds. You can change the data pages and most settings. These wait for the end of the ride: deleting an activity or a bike, hiding the activity in use, Manage maps, Update the time, Connections (except Notifications) and System (except About and Diagnostics). The activity itself cannot be changed. The ride file keeps the activity name, the rider's data and the bike's weight and wheel size from the start of the ride.
 
 ![Settings](images/settings.png)
 
@@ -108,7 +110,7 @@ To remove the phone:
 1. Tap **Forget phone** and confirm. If the phone is out of range this can take some seconds.
 2. Remove "OpenVelo" on the phone too, in its Bluetooth settings (on iPhone: Forget This Device). The device cannot do this. Until you do, the phone does not connect again (on iPhone, even if you tap OpenVelo in its list).
 
-Only notifications stop: rides, sensors, maps and routes do not use this link. To use the phone again, pair it as the first time. If the device says "Failed, try again", the phone is still paired. Settings do not open during a ride, so do this before or after it. *(tried on the device with one iPhone and one Android phone)*
+Only notifications stop: rides, sensors, maps and routes do not use this link. To use the phone again, pair it as the first time. If the device says "Failed, try again", the phone is still paired. The Phone page does not open during a ride, so do this before or after it. *(tried on the device with one iPhone and one Android phone)*
 
 A notification shows as a band at the bottom of the screen for 6 seconds; tap it to close it. The band shows the app name, the title and up to two lines of text; with an iPhone, from version 0.3.0, the app name is the one the iPhone gives, in the language of the phone; a call has a green frame. Settings > Connections > Notifications chooses: show, sound, title only. Messages are never saved: the text stays in memory only while it is shown. The pairing key is kept in `openvelo/ble/` on the device, so the phone reconnects after a restart. *(tested with one iPhone and, for pairing and the test notification only, one Android phone; not tested during a ride, and battery use is not measured.)* After the first time Bluetooth is turned on, it keeps about 39 KB of memory until the next restart, even when switched off.
 

@@ -1,6 +1,6 @@
 /* Origin: HighwayStar/c606-oss @ ec9f1ee6ef88bda847091ef94180399831e63f87, main/trip.c
  * Copyright (C) Vitalii Tomin (HighwayStar) and contributors. GPL-3.0-or-later.
- * Imported unmodified by openvelo; see UPSTREAM.md. */
+ * Modified by openvelo (lap length changed during a ride); see UPSTREAM.md. */
 #include <math.h>
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -18,6 +18,7 @@ static const char *TAG = "trip";
 static float s_dist_m, s_lap_start_m, s_prev_lap_m;
 static uint32_t s_laps, s_lap_start_ms, s_prev_lap_ms;
 static bool s_prev_lap_manual;
+static uint16_t s_lap_len;          /* the automatic lap in use */
 static struct { bool valid; double lat, lon; } s_last_fix;
 static struct { bool valid; uint32_t revs, at_ms; } s_wheel;
 
@@ -25,6 +26,7 @@ void trip_reset(void)
 {
     s_dist_m = s_lap_start_m = s_prev_lap_m = 0;
     s_laps = 0;
+    s_lap_len = config_get()->lap_len_m;
     s_lap_start_ms = s_prev_lap_ms = 0;
     s_last_fix.valid = false;
     s_wheel.valid = false;
@@ -34,6 +36,10 @@ static void add_distance(float m)
 {
     s_dist_m += m;
     uint16_t lap_len = config_get()->lap_len_m;
+    if (lap_len != s_lap_len) {   /* changed in a pause: what was ridden so far is one lap, not many of the new length */
+        s_lap_len = lap_len;
+        if (lap_len && s_dist_m - s_lap_start_m >= lap_len) trip_lap_manual();
+    }
     while (lap_len && s_dist_m - s_lap_start_m >= lap_len) {
         uint32_t now = stats_session_ms();
         s_laps++;

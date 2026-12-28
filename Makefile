@@ -31,8 +31,8 @@ up_srcs_test_map_zoom   := firmware/components/geo/src/map_zoom.c
 up_srcs_test_map_header := firmware/components/geo/src/map_header.c
 
 # make route-test  .ovroute generator, C reader and GPX fallback against each other, live climb replays (part of `make test`)
-.PHONY: models-fit-test cell-test theme-zone-test datapage-test climbprof-test routeprof-test zonebar-test graph-test elevcell-test turncell-test turn-page-test graph-page-test elevation-page-test laps-page-test keys-page-test backwards-page-test wholeroute-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test sensors-page-test pause-settings-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
-test: $(addprefix $(BUILD)/,$(TESTS) $(UP_TESTS)) route-test slot-test store-test climb-c-test climb-app-test towns-test upload-test turns-test back-test router-test recover-test bikes-test sensors-test autobl-test actpages-test config-test first-store-test climbpage-test grid-test fieldfmt-test beep-test boot-test keys-test season-test climbauto-test eta-test hist-test ridden-test ride-time-test trip-test tracklog-test clock-test totcache-test notify-test notify-wire-test blebond-test ancs-test ble-test conn-test net-test netkeep-test autosync-test newver-test agnss-test autosync-esp-test gps-aid-test utc-test radio-test size-test scan-test track-test elev-test fit-test fitread-test
+.PHONY: models-fit-test cell-test theme-zone-test nav-test datapage-test climbprof-test routeprof-test zonebar-test graph-test elevcell-test turncell-test turn-page-test graph-page-test elevation-page-test laps-page-test keys-page-test backwards-page-test wholeroute-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test sensors-page-test pause-settings-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test roads-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
+test: $(addprefix $(BUILD)/,$(TESTS) $(UP_TESTS)) route-test slot-test store-test climb-c-test climb-app-test towns-test townsign-test upload-test turns-test back-test router-test recover-test bikes-test sensors-test autobl-test actpages-test config-test first-store-test climbpage-test grid-test fieldfmt-test beep-test boot-test keys-test season-test logfiles-test climbauto-test eta-test hist-test ridden-test ride-time-test health-test trip-test tracklog-test clock-test totcache-test notify-test notify-wire-test blebond-test ancs-test ble-test conn-test net-test netkeep-test autosync-test newver-test agnss-test autosync-esp-test gps-aid-test utc-test radio-test size-test scan-test track-test elev-test fit-test fitread-test
 	@set -e; for t in $(TESTS) $(UP_TESTS); do $(BUILD)/$$t; done
 
 $(BUILD)/ovdump: test/nav/ovdump.c $(LIB_SRCS) $(HDRS) | $(BUILD)
@@ -132,6 +132,12 @@ $(BUILD)/test_ov_turns: test/app/test_ov_turns.c app/main/ov_turns.c app/main/ov
 towns-test: $(BUILD)/test_ov_towns
 	$(BUILD)/test_ov_towns
 
+$(BUILD)/test_ov_townsign: test/app/test_ov_townsign.c app/main/ov_townsign.c app/main/ov_townsign.h app/main/ov_beep.h app/main/ov_towns.h app/main/ride.h | $(BUILD)
+	$(CC) -Itest/app/stub -Iapp/main -Isim/app/shim $(CFLAGS) -D_GNU_SOURCE -o $@ test/app/test_ov_townsign.c
+
+townsign-test: $(BUILD)/test_ov_townsign
+	$(BUILD)/test_ov_townsign
+
 $(BUILD)/test_ov_autobl: test/app/test_ov_autobl.c app/main/ov_autobl.c app/main/ov_autobl.h | $(BUILD)
 	$(CC) $(CFLAGS) -Iapp/main -o $@ test/app/test_ov_autobl.c app/main/ov_autobl.c -lm
 
@@ -207,6 +213,18 @@ $(BUILD)/test_ov_season: test/app/test_ov_season.c app/main/ov_season.c app/main
 season-test: $(BUILD)/test_ov_season
 	$(BUILD)/test_ov_season
 
+# -Dunlink: the test decides when a file cannot be deleted
+$(BUILD)/test_ov_logfiles: test/app/test_ov_logfiles.c app/main/ov_logfiles.c app/main/ov_logfiles.h | $(BUILD)
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -Dunlink=test_unlink -Iapp/main -o $@ test/app/test_ov_logfiles.c app/main/ov_logfiles.c
+
+# the writer of the log; the test includes dbglog.c
+$(BUILD)/test_dbglog: test/app/test_dbglog.c app/main/dbglog.c app/main/dbglog.h app/main/ov_logfiles.c app/main/ov_logfiles.h test/app/stub/esp_system.h test/app/stub/driver/usb_serial_jtag.h | $(BUILD)
+	$(CC) -Itest/app/stub -Iapp/main -Isim/app/shim $(CFLAGS) -D_GNU_SOURCE -o $@ test/app/test_dbglog.c app/main/ov_logfiles.c
+
+logfiles-test: $(BUILD)/test_ov_logfiles $(BUILD)/test_dbglog
+	$(BUILD)/test_ov_logfiles
+	$(BUILD)/test_dbglog
+
 $(BUILD)/test_ov_climbauto: test/app/test_ov_climbauto.c app/main/ov_climbauto.c app/main/ov_climbauto.h | $(BUILD)
 	$(CC) $(CFLAGS) -Iapp/main -o $@ test/app/test_ov_climbauto.c app/main/ov_climbauto.c
 
@@ -248,8 +266,14 @@ $(BUILD)/test_trip: test/app/test_trip.c app/main/trip.c app/main/trip.h | $(BUI
 trip-test: $(BUILD)/test_trip
 	$(BUILD)/test_trip
 
-$(BUILD)/test_tracklog: test/app/test_tracklog.c app/main/ov_ridden.c app/main/ov_ridden.h app/main/tracklog.c app/main/tracklog.h app/main/ov_recover.c app/main/ov_recover.h test/app/stub/esp_mac.h | $(BUILD)
-	$(CC) -Itest/app/stub -Iapp/main -Isim/app/shim $(CFLAGS) -Wno-stringop-truncation -o $@ test/app/test_tracklog.c app/main/tracklog.c app/main/ov_recover.c app/main/ov_ridden.c -lm
+$(BUILD)/test_health: test/app/test_health.c app/main/health.c app/main/health.h app/main/stats.c app/main/stats.h | $(BUILD)
+	$(CC) -Iapp/main -Isim/app/shim $(CFLAGS) -D_GNU_SOURCE -o $@ test/app/test_health.c app/main/health.c app/main/stats.c -lm
+
+health-test: $(BUILD)/test_health
+	$(BUILD)/test_health
+
+$(BUILD)/test_tracklog: test/app/test_tracklog.c app/main/ov_ridden.c app/main/ov_ridden.h app/main/tracklog.c app/main/tracklog.h app/main/ov_recover.h test/app/stub/esp_mac.h | $(BUILD)
+	$(CC) -Itest/app/stub -Iapp/main -Isim/app/shim $(CFLAGS) -Wno-stringop-truncation -o $@ test/app/test_tracklog.c app/main/tracklog.c app/main/ov_ridden.c -lm
 
 tracklog-test: $(BUILD)/test_tracklog
 	$(BUILD)/test_tracklog
@@ -570,6 +594,13 @@ mapdraw-test: $(BUILD)/test_mapdraw
 $(BUILD)/test_mapdraw: test/app/test_mapdraw.c app/main/mapview.c app/main/ov_icons.c $(wildcard app/main/*.h firmware/components/*/include/*.h sim/shim/*.h sim/shim/freertos/*.h test/app/mapshot/shim/*.h test/app/mapshot/shim/*/*.h) | $(BUILD)
 	$(CC) -std=gnu11 -O1 -g -D_GNU_SOURCE -DLV_CONF_SKIP -DLV_FONT_MONTSERRAT_12=1 -DLV_FONT_MONTSERRAT_20=1 -ffunction-sections -fdata-sections -Wl,--gc-sections -Itest/app/mapshot/shim -Isim/shim -Iapp/main $(addprefix -I,$(wildcard firmware/components/*/include)) -isystem build/deps/lvgl -o $@ test/app/test_mapdraw.c app/main/ov_icons.c -lm
 
+# The roads around a point, for the roundabouts: tiles read, errors. mapview.c needs LVGL's headers, so it runs in `make check`.
+roads-test: $(BUILD)/test_mapview_roads
+	$(BUILD)/test_mapview_roads
+
+$(BUILD)/test_mapview_roads: test/app/test_mapview_roads.c app/main/mapview.c app/main/mapfile.c app/main/ov_turns.c $(wildcard app/main/*.h firmware/components/*/include/*.h sim/shim/*.h sim/shim/freertos/*.h test/app/mapshot/shim/*.h test/app/mapshot/shim/*/*.h) | $(BUILD)
+	$(CC) -std=gnu11 -O1 -g -D_GNU_SOURCE -DLV_CONF_SKIP -DLV_FONT_MONTSERRAT_12=1 -DLV_FONT_MONTSERRAT_20=1 -ffunction-sections -fdata-sections -Wl,--gc-sections -Itest/app/mapshot/shim -Isim/shim -Iapp/main $(addprefix -I,$(wildcard firmware/components/*/include)) -isystem build/deps/lvgl -Wl,--wrap=mapfile_read_base_tile -o $@ test/app/test_mapview_roads.c app/main/mapfile.c app/main/ov_turns.c -lm
+
 # The names of the page models in their cells, measured with the real fonts. Needs LVGL, so it runs in `make check`.
 models-fit-test: $(BUILD)/test_models_fit
 	$(BUILD)/test_models_fit
@@ -587,6 +618,14 @@ cell-test: $(BUILD)/test_ov_cell
 CELL_SRCS := test/app/test_ov_cell.c $(addprefix app/main/,ov_cell.c ov_grid.c ov_fieldfmt.c fields.c stats.c units.c l10n.c ui_fonts.c) firmware/components/ui_engine/src/ov_fonts.c $(wildcard app/main/font_cyrillic_*.c app/main/font_latin_*.c)
 $(BUILD)/test_ov_cell: $(CELL_SRCS) $(wildcard app/main/l10n_*.inc app/main/*.h) | $(BUILD)
 	$(CC) -std=gnu11 -O1 -g -Wall -D_GNU_SOURCE -DLV_CONF_SKIP $(MF_SIZES:%=-DLV_FONT_MONTSERRAT_%=1) -ffunction-sections -fdata-sections -Wl,--gc-sections -Isim/app/shim -Isim/shim -Iapp/main -Ifirmware/components/ui_engine/src $(addprefix -I,$(wildcard firmware/components/*/include)) -isystem build/deps/lvgl -o $@ $(CELL_SRCS) $(MF_LV) -lm
+
+# Which turns get a card while riding: the search task of app/main/ov_nav.c. Needs the LVGL headers, so it runs in `make check`.
+nav-test: $(BUILD)/test_ov_nav
+	$(BUILD)/test_ov_nav
+
+NAV_SRCS := test/app/test_ov_nav.c app/main/ov_turns.c
+$(BUILD)/test_ov_nav: $(NAV_SRCS) app/main/ov_nav.c $(wildcard app/main/*.h) | $(BUILD)
+	$(CC) -std=gnu11 -O1 -g -Wall $(SANFLAGS) -D_GNU_SOURCE -DLV_CONF_SKIP -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -ffunction-sections -fdata-sections -Wl,--gc-sections -Isim/app/shim -Isim/shim -Iapp/main -isystem build/deps/lvgl -o $@ $(NAV_SRCS) -lm
 
 # The colours of the training zones on both themes. Needs LVGL, so it runs in `make check`.
 theme-zone-test: $(BUILD)/test_theme_zone
@@ -706,7 +745,7 @@ policy: gen-check
 	python3 -B -I tools/ovconfig_check.py samples/openvelo
 	python3 -B -I tools/budget.py
 
-check: test policy mapdraw-test models-fit-test cell-test theme-zone-test
+check: test policy mapdraw-test roads-test models-fit-test cell-test theme-zone-test nav-test
 	$(MAKE) -s -C sim check
 
 # ThreadSanitizer on the registry concurrency test, plus a negative control: without the lock it MUST report a race,
@@ -750,7 +789,7 @@ SAN_IMAGE ?= localhost/openvelo-san
 # builds the image once (downloads zlib1g-dev), later runs take it from the cache
 san:
 	podman build --build-arg IDF_IMAGE=$(IDF_IMAGE) -t $(SAN_IMAGE) tools/san
-	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) test gen-check SAN=1 BUILD=build/san
+	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) test nav-test gen-check SAN=1 BUILD=build/san
 	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) datapage-test climbprof-test routeprof-test zonebar-test graph-test elevcell-test turncell-test SAN=1 BUILD=build/san APPSIM=build/san/appsim
 	podman run --rm --network=none --security-opt label=disable -v "$(CURDIR):/work" -w /work --entrypoint make $(SAN_IMAGE) tsan SAN=0 BUILD=build/tsan
 

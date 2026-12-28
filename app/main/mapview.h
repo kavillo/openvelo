@@ -1,6 +1,6 @@
 /* Origin: HighwayStar/c606-oss @ ec9f1ee6ef88bda847091ef94180399831e63f87, main/mapview.h
  * Copyright (C) Vitalii Tomin (HighwayStar) and contributors. GPL-3.0-or-later.
- * Imported unmodified by openvelo; see UPSTREAM.md. */
+ * Modified by openvelo; see UPSTREAM.md. */
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -49,6 +49,10 @@ void mapview_compass_low(bool low);   /* openvelo: out of the way of the turn ca
 /* openvelo: roads around a position, from the map files (reads the card: not from the UI).
  * False when no map covers it. */
 bool mapview_arms(double lat, double lon, ov_arms_t *arms);
+/* The same for roundabouts (ov_ring_find): the roads up to OV_RING_REACH_M. `roads` is about 18 KB: PSRAM.
+ * False also when a tile could not be read: what is there may be only a part. A way too large for the reader
+ * (MAPFILE_WAY_BUF) is left out without a word: it may be a wood or a lake, so it is no reason to say no. */
+bool mapview_roads(double lat, double lon, ov_roads_t *roads);
 typedef void (*mapview_snap_cb_t)(void *ctx, bool ok);
 /* A still picture of the map around a track (box in zoom 20 pixels) for a detail page: w x h pixels, RGB565, into out.
  * Drawn by the map task when it can; done(ctx, ok) follows, with the interface lock held (ok false: no map there).
@@ -63,6 +67,8 @@ void mapview_update_speed(float speed_kmh, bool valid);
 /* Position to centre on (WGS-84). A fixed override (developer console
  * `pos lat lon`, `pos off`) wins over the GPS. */
 void mapview_set_position(double lat, double lon, bool valid);
+/* openvelo: draws again if the position moved enough; at every fix, under the interface lock. Does not wait. */
+void mapview_follow(void);
 void mapview_set_override(double lat, double lon, bool on);
 
 /* Layer groups (Settings -> Map layers): bit i of config_get()->map_layers

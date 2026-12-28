@@ -1,6 +1,6 @@
 /* Origin: HighwayStar/c606-oss @ ec9f1ee6ef88bda847091ef94180399831e63f87, main/health.h
  * Copyright (C) Vitalii Tomin (HighwayStar) and contributors. GPL-3.0-or-later.
- * Imported by openvelo, comments edited (vendor references removed); see UPSTREAM.md. */
+ * Modified by openvelo (real time between ticks, calories from the heart rate and from the speed), comments edited (vendor references removed); see UPSTREAM.md. */
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -13,11 +13,11 @@
  *     (220 - age) and lactate threshold HR (89 % of max HR) when the user
  *     has not entered them,
  *   - calories burnt during the ride, integrated once a second while the
- *     ride runs (health_tick()) from the best available source, the same
- *     way the vendor firmware does it (see upstream c606-oss docs/HARDWARE.md, "Calories"):
+ *     ride runs (health_tick()) from the best available source; power as
+ *     the vendor firmware does (see upstream c606-oss docs/HARDWARE.md, "Calories"):
  *       power meter   kJ / 0.99 (about 24 % metabolic efficiency),
- *       heart rate    Keytel et al. 2005 (HR, weight, age, sex),
- *       speed only    MET table for cycling by speed x weight,
+ *       heart rate    Keytel et al. 2005 (HR, weight, age, sex; fitness from the resting HR),
+ *       speed only    the power that speed, slope and weight ask for,
  *   - heart rate zones 1..5 as a percentage of max HR (Garmin's 50/60/70/
  *     80/90 %) or of LTHR (68/85/90/95/100 %), power zones 1..7 as a
  *     percentage of FTP (Coggan), and the time spent in each zone. */
@@ -29,8 +29,8 @@ typedef enum { HRZ_PCT_MAX = 0, HRZ_PCT_LTHR = 1 } hr_zone_mode_t;
 
 void health_init(void);
 void health_reset(void);              /* at ride start */
-/* Once a second while the ride is running (not paused): integrates the
- * calories and the time in zones. */
+/* About once a second while the ride is running (not paused): integrates the
+ * calories and the time in zones over the session time since the last call. */
 void health_tick(void);
 
 /* profile */

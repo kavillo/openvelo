@@ -1,0 +1,350 @@
+/* Host test of the search task of app/main/ov_nav.c, included here: which turns get a card while riding along a route.
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#undef NDEBUG
+#include <assert.h>
+#include <setjmp.h>
+#include <stdio.h>
+#include "../../app/main/ov_nav.c"
+
+#define POINTS 700
+#define PX_M 6.6983f
+static int32_t rx[POINTS], ry[POINTS], rele[POINTS];   /* zoom 20 pixels at the equator */
+static float rcum[POINTS];
+static size_t rn;
+static uint32_t generation;
+static float px, py, along, ride_to;
+static float event_at;             /* metres where `event` happens, once; 0 = never */
+static void (*event)(void);
+static jmp_buf done;
+static int64_t now_ms = 1000;
+static float read_m;               /* metres ridden while the map is read once, 10 m/s */
+static void (*reading)(void);     /* happens once, while the map is read with a card shown */
+static float shown_m;              /* the metres on the card then */
+static float other_m;              /* and at the end of that search; -1 = not over */
+static float lag_m;                /* the most the metres on the card were behind, during a search */
+
+/* the cards seen: one more each time a card comes up or its turn changes */
+static struct { float at_m, then_gap_m, angle, last; char name[OV_TURN_NAME]; } card[16];
+static int cards;
+
+static void point(float m)
+{
+    assert(rn < POINTS);
+    rx[rn] = lrintf(px * PX_M);
+    ry[rn] = lrintf(-py * PX_M);
+    rcum[rn++] = m;
+}
+
+static void route_new(void) { rn = 0; px = py = 0; generation++; point(0); }
+
+/* `m` metres (whole) towards `deg`, one point per metre */
+static void go(float deg, int m)
+{
+    for (int i = 0; i < m; i++) {
+        px += sinf(deg * (float)M_PI / 180.0f);
+        py += cosf(deg * (float)M_PI / 180.0f);
+        point(rcum[rn - 1] + 1);
+    }
+}
+
+void vTaskDelay(unsigned ticks)
+{
+    static bool on;
+    now_ms += ticks < pdMS_TO_TICKS(1000) ? 10 : 1000;
+    if (ticks < pdMS_TO_TICKS(1000)) {         /* the pause between two points of the map */
+        if (read_m > 0 && s_nav.state == OV_NAV_TURN && s_nav.at_m > along) lag_m = fmaxf(lag_m, s_nav.dist_m - (s_nav.at_m - along));
+        return;
+    }
+    if (other_m < 0) other_m = s_nav.dist_m;
+    const bool was = cards && on;
+    on = s_nav.state == OV_NAV_TURN;
+    if (on) {
+        if (!was || card[cards - 1].at_m != s_nav.at_m) {
+            assert(cards < 16);
+            card[cards].at_m = s_nav.at_m;
+            card[cards].angle = s_nav.angle;
+            strcpy(card[cards].name, s_nav.name);
+            cards++;
+        }
+        card[cards - 1].last = along;
+        card[cards - 1].then_gap_m = s_nav.then_gap_m;   /* it comes one round later */
+    }
+    along += 1;
+    if (event_at > 0 && along >= event_at) { event_at = 0; event(); }
+    if (along > ride_to) longjmp(done, 1);
+}
+
+static void ride(float from, float to)
+{
+    along = from - 1; ride_to = to;
+    s_nav = (nav_t){ 0 };
+    s_straight_m = -1000;
+    memset(card, 0, sizeof card);
+    cards = 0;
+    if (!setjmp(done)) nav_task(NULL);
+}
+
+bool ov_store_ready(void) { return true; }
+size_t ov_store_load(const char *name, void *data, size_t n) { return 0; }
+int64_t esp_timer_get_time(void) { return now_ms * 1000; }
+void gps_get(gps_fix_t *f) { memset(f, 0, sizeof *f); f->valid = true; f->last_rx_ms = (uint32_t)now_ms; }
+bool route_loaded(void) { return true; }
+bool route_backwards(void) { return false; }
+uint32_t route_generation(void) { return generation; }
+float route_length_m(void) { return rcum[rn - 1]; }
+bool route_remaining(float *remaining, float *off) { *remaining = rcum[rn - 1] - along; *off = 0; return true; }
+void route_lock(void) {}
+void route_unlock(void) {}
+size_t route_points(const int32_t **x, const int32_t **y) { *x = rx; *y = ry; return rn; }
+size_t route_profile(const float **cum, const int32_t **ele) { *cum = rcum; *ele = rele; return rn; }
+/* a millionth of a degree stands for one metre: all at the equator */
+double mapfile_py_to_lat(double y, uint8_t zoom) { return -y / PX_M * 1e-6; }
+double mapfile_px_to_lon(double x, uint8_t zoom) { return x / PX_M * 1e-6; }
+
+/* the roads: none = no map, every turn counts */
+static struct { float e[40], n[40]; int pts; const char *name; } road[24];
+static int roads_n;
+static bool roads_fail;   /* mapview_roads() says no */
+
+static void street(float e0, float n0, float e1, float n1, const char *name)
+{
+    assert(roads_n < 24);
+    road[roads_n].e[0] = e0; road[roads_n].n[0] = n0;
+    road[roads_n].e[1] = e1; road[roads_n].n[1] = n1;
+    road[roads_n].pts = 2;
+    road[roads_n++].name = name;
+}
+
+/* a ring of radius r around (e, n) with its four streets, `len` metres long */
+static void ring_roads_at(float e, float n, float r, float len)
+{
+    static const char *const k_name[4] = { "Nord", "Est", "Sud", "Ovest" };
+    assert(roads_n < 24);
+    for (int i = 0; i <= 24; i++) {
+        road[roads_n].e[i] = e + r * sinf(i * (float)M_PI / 12);
+        road[roads_n].n[i] = n + r * cosf(i * (float)M_PI / 12);
+    }
+    road[roads_n].pts = 25;
+    road[roads_n++].name = "";
+    for (int i = 0; i < 4; i++) {
+        const float s = i == 1 ? 1 : i == 3 ? -1 : 0, c = i == 0 ? 1 : i == 2 ? -1 : 0;
+        street(e + r * s, n + r * c, e + (r + len) * s, n + (r + len) * c, k_name[i]);
+    }
+}
+
+bool mapview_arms(double lat, double lon, ov_arms_t *arms)
+{
+    static ov_ways_t ways;
+    along += read_m;
+    if (reading && s_nav.state == OV_NAV_TURN) { shown_m = s_nav.dist_m; reading(); reading = NULL; }
+    now_ms += lrintf(read_m * 100);
+    ways.n = ways.n_pts = 0;
+    for (int i = 0; i < roads_n; i++) {
+        float e[40], n[40];
+        for (int k = 0; k < road[i].pts; k++) { e[k] = road[i].e[k] - lon * 1e6; n[k] = road[i].n[k] - lat * 1e6; }
+        ov_arms_way(arms, e, n, road[i].pts, road[i].name, OV_WAY_ROAD);
+        ov_ways_add(&ways, e, n, road[i].pts, road[i].name, OV_WAY_ROAD);
+    }
+    if (roads_n) ov_arms_join(arms, &ways);
+    return roads_n > 0;
+}
+
+bool mapview_roads(double lat, double lon, ov_roads_t *roads)
+{
+    roads->n = roads->n_pts = 0;
+    for (int i = 0; i < roads_n; i++) {
+        float e[40], n[40];
+        for (int k = 0; k < road[i].pts; k++) { e[k] = road[i].e[k] - lon * 1e6; n[k] = road[i].n[k] - lat * 1e6; }
+        ov_roads_add(roads, e, n, road[i].pts, OV_WAY_ROAD);
+    }
+    return roads_n > 0 && !roads_fail;
+}
+
+static bool about(float a, float b) { return fabsf(a - b) < 2.5f; }
+
+/* right at 100 m; the road bends a little more 20 m on: seen from there it is a turn, but it is the same corner */
+static void route_tail(void) { route_new(); go(0, 100); go(90, 20); go(130, 180); }
+
+/* a road that turns right only once, at 120 m, and leaves as the corner of route_tail() ends */
+static void route_other(void) { route_new(); go(70, 120); go(130, 180); }
+
+static void back_to_start(void) { along = 20; }
+
+/* counter-clockwise along a ring of radius r, from the south, `deg` degrees; then out. The end of the ring, in metres */
+static float around(float r, int deg)
+{
+    const float ce = px, cn = py + r, m0 = rcum[rn - 1];
+    const int steps = (int)(r * deg * (float)M_PI / 180);
+    for (int i = 1; i <= steps; i++) {
+        const float a = (float)i / steps * deg * (float)M_PI / 180;
+        px = ce + r * sinf(a);
+        py = cn - r * cosf(a);
+        point(m0 + r * a);
+    }
+    return rcum[rn - 1];
+}
+
+/* the same way, but 100 m of it are gone */
+static void route_shorter(void) { other_m = -1; route_new(); go(0, 200); go(90, 200); along = 100; }
+
+static bool angle_is(float a, float b) { return fabsf(remainderf(a - b, 360)) < 20; }
+
+static void roundabouts(void)
+{
+    static const struct { int deg, out; const char *name; } k[] = { { 90, 90, "Est" }, { 180, 0, "Nord" }, { 270, 270, "Ovest" }, { 360, 180, "Sud" } };
+    static const float k_r[] = { 12, 20, 40 };
+    float end;
+    for (int s = 0; s < 3; s++) {
+        const float r = k_r[s];
+        roads_n = 0;
+        ring_roads_at(0, 150 + r, r, 200);
+        for (int i = 0; i < 4; i++) {
+            /* one card: metres to the entry, the way out, its street; it stays until the exit */
+            route_new(); go(0, 150);
+            end = around(r, k[i].deg);
+            go(k[i].out, 150);
+            ride(0, end + 140);
+            assert(cards == 1 && fabsf(card[0].at_m - 144) < 4 && angle_is(card[0].angle, k[i].out));
+            assert(!strcmp(card[0].name, k[i].name) && card[0].then_gap_m == 0);
+            assert(card[0].last > end && card[0].last < end + 9);
+            /* the ride starts in the ring */
+            if (k[i].deg >= 180) {
+                ride(150 + r, end + 140);
+                assert(cards == 1 && fabsf(card[0].at_m - 144) < 4 && angle_is(card[0].angle, k[i].out) && card[0].last < end + 9);
+            }
+            /* a second lap */
+            event = back_to_start; event_at = end + 60;
+            ride(0, end + 140);
+            assert(cards == 2 && card[1].at_m == card[0].at_m);
+        }
+    }
+
+    /* a real turn soon after the exit: its metres are from the exit */
+    roads_n = 0;
+    ring_roads_at(0, 170, 20, 200);
+    street(-100, 230, 100, 230, "Traversa");
+    route_new(); go(0, 150); end = around(20, 180); go(0, 40); go(90, 90);
+    ride(0, end + 120);
+    assert(cards == 2 && angle_is(card[0].angle, 0) && about(card[1].at_m, end + 40) && !strcmp(card[1].name, "Traversa"));
+    assert(fabsf(card[0].then_gap_m - 34) < 4);
+
+    /* a real turn 21 to 40 m after the exit, or before the entry: two cards, and it does not bend the arrow of the ring */
+    static const int k_d[] = { 21, 22, 25, 30, 40 };
+    for (size_t i = 0; i < sizeof k_d / sizeof *k_d; i++) {
+        const int d = k_d[i];
+        roads_n = 0;
+        ring_roads_at(0, 170, 20, 200);
+        street(-90, 190 + d, 90, 190 + d, "Traversa");
+        route_new(); go(0, 150); end = around(20, 180); go(0, d); go(90, 120);
+        ride(0, end + 100);
+        assert(cards == 2 && fabsf(card[0].angle) < 5 && !strcmp(card[0].name, "Nord"));
+        assert(card[1].angle > 80 && card[1].angle < 130 && !strcmp(card[1].name, "Traversa") && fabsf(card[1].at_m - end - d) < 5);
+
+        roads_n = 0;
+        ring_roads_at(150, d + 20, 20, 200);
+        road[3].n[1] = 0;
+        street(-50, 0, 300, 0, "Prima");
+        route_new(); go(90, 150); go(0, d); end = around(20, 180); go(0, 120);
+        ride(0, end + 100);
+        assert(cards == 2 && card[0].angle < -45 && about(card[0].at_m, 150));
+        assert(fabsf(card[1].angle) < 5 && !strcmp(card[1].name, "Nord") && fabsf(card[1].at_m - (144 + d)) < 4);
+    }
+
+    /* two roundabouts, 40 to 25 m apart (closer than about 20 m the second one still bends the arrow of the first) */
+    for (int gap = 40; gap >= 25; gap -= 5) {
+        roads_n = 0;
+        ring_roads_at(0, 170, 20, (float)gap);
+        ring_roads_at(0, 210 + (float)gap, 20, (float)gap);
+        street(20, 210 + gap, 200, 210 + gap, "Est");
+        route_new(); go(0, 150); end = around(20, 180); go(0, gap); const float end2 = around(20, 90); go(90, 120);
+        ride(0, end2 + 100);
+        assert(cards == 2 && angle_is(card[0].angle, 0) && angle_is(card[1].angle, 90) && card[0].then_gap_m > 0);
+        assert(fabsf(card[1].at_m - (end + gap - 6)) < 4 && card[1].last < end2 + 9 && !strcmp(card[1].name, "Est"));
+    }
+
+    /* the road changes its name 15 m before the ring: no "straight on" there */
+    roads_n = 0;
+    ring_roads_at(0, 170, 20, 200);
+    road[3].n[1] = 135;
+    street(0, 135, 0, -50, "Vecchia");
+    street(-60, 135, 60, 135, "Incrocio");
+    route_new(); go(0, 150); end = around(20, 90); go(90, 120);
+    ride(0, end + 100);
+    assert(cards == 1 && angle_is(card[0].angle, 90));
+
+    /* the roads cannot be read: the turns are told one by one, exactly as before roundabouts were known (values of 501bcc8) */
+    static const struct { int r, deg, out, cards; float at_m[4], angle[4], gap[4]; } k_old[] = {
+        { 12, 180, 0, 0, { 0 }, { 0 }, { 0 } },
+        { 20, 90, 90, 2, { 150, 181 }, { 54, 54 }, { 31, 0 } },
+        { 20, 180, 0, 3, { 171, 187, 213 }, { -58, -72, 54 }, { 16, 25, 0 } },
+        { 20, 270, 270, 3, { 171, 215, 244 }, { -57, -72, 54 }, { 44, 29, 0 } },
+        { 20, 360, 180, 4, { 171, 212, 246, 276 }, { -58, -72, -72, 54 }, { 41, 33, 30, 0 } },
+        { 40, 270, 270, 2, { 150, 338 }, { 72, 72 }, { 0, 0 } },
+    };
+    roads_fail = true;
+    for (size_t i = 0; i < sizeof k_old / sizeof *k_old; i++) {
+        roads_n = 0;
+        ring_roads_at(0, 150 + (float)k_old[i].r, (float)k_old[i].r, 200);
+        route_new(); go(0, 150); end = around((float)k_old[i].r, k_old[i].deg); go((float)k_old[i].out, 150);
+        ride(0, end + 140);
+        assert(cards == k_old[i].cards);
+        for (int c = 0; c < cards; c++) {
+            assert(fabsf(card[c].at_m - k_old[i].at_m[c]) < 1 && fabsf(card[c].angle - k_old[i].angle[c]) < 1);
+            assert(fabsf(card[c].then_gap_m - k_old[i].gap[c]) < 1 && about(card[c].last, card[c].at_m + 10));
+        }
+    }
+    roads_fail = false;
+
+    /* the map is slow to read: the metres on the card go on while the second turn is searched */
+    roads_n = 0;
+    street(0, -50, 0, 400, "Dritta");
+    street(-90, 300, 90, 300, "Traversa");
+    route_new(); go(0, 300); go(90, 200);
+    read_m = 3;
+    ride(0, 400);
+    read_m = 0;
+    assert(cards == 1 && lag_m > 0 && lag_m < 10);
+
+    /* another route comes during that search: the card keeps its metres until the search is over */
+    reading = route_shorter;
+    read_m = 3;
+    ride(0, 400);
+    read_m = 0;
+    assert(!reading && other_m == shown_m);
+    roads_n = 0;
+}
+
+int main(void)
+{
+    s_mode = OV_NAV_STREET;
+
+    /* the end of the corner is not a second turn: neither on the card, nor once the corner is passed */
+    route_tail();
+    ov_turn_t t;
+    assert(ov_turn_next(rx, ry, rcum, rn, 116, 400, &t) && about(t.at_m, 118));   /* there is one to be mistaken for a turn */
+    ride(0, 250);
+    assert(cards == 1 && about(card[0].at_m, 100) && card[0].then_gap_m == 0);
+
+    /* back before the corner, as on a second lap: it is announced again */
+    event = back_to_start; event_at = 200;
+    ride(0, 250);
+    assert(cards == 2 && about(card[0].at_m, 100) && card[1].at_m == card[0].at_m);
+
+    /* another route, loaded just after the corner: its turn is not the end of the old one */
+    event = route_other; event_at = 112;
+    ride(0, 250);
+    assert(cards == 2 && about(card[0].at_m, 100) && about(card[1].at_m, 120));
+
+    /* two right turns 27 m apart are two, on the same card first; then a left one */
+    route_new(); go(0, 100); go(90, 27); go(180, 80); go(90, 150);
+    ride(0, 300);
+    assert(cards == 3 && about(card[0].at_m, 100) && about(card[0].then_gap_m, 27));
+    assert(about(card[1].at_m, 127) && about(card[2].at_m, 207));
+
+    /* the same when the ride starts between the two */
+    ride(112, 300);
+    assert(cards == 2 && about(card[0].at_m, 127) && about(card[1].at_m, 207));
+    roundabouts();
+    puts("nav: ok");
+    return 0;
+}

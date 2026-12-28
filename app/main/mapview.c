@@ -37,6 +37,7 @@
 #include "ov_pages.h"
 #include "ov_back.h"
 #include "ov_climb.h"
+#include "ov_power.h"
 #include "trail.h"
 #include "l10n.h"
 #include "ui_fonts.h"
@@ -53,7 +54,8 @@ static const char *TAG = "mapview";
 #define ZOOM_MAX     MAP_ZOOM_MAX
 #define ZOOM_DEFAULT MAP_ZOOM_NORMAL
 #define ALL_ROADS_ZOOM 14        /* 500 m scale bar; further out main roads only: the others cover the map and take long to read */
-#define MOVE_PX      12          /* re-render once the position moved this far */
+#define MOVE_PX      12          /* a drag, or the screen is off: re-render once the centre moved this far */
+#define FOLLOW_PX    3           /* the same while the map follows the rider: above 18 km/h at zoom 16, every fix */
 #define REFRESH_MS   500
 #define TRAIL_REFRESH_MS 5000    /* new trail points alone re-render at most this often */
 #define WHOLE_REFRESH_MS 5000    /* the whole route: the rider moves on it at most this often */
@@ -1536,41 +1538,52 @@ static void sync_route_btn(void);
 static void sync_map_btns(void);
 static void whole_set(bool on);
 
+/* The picture on the screen no longer fits the view: the zoom, the theme, the layers... changed, or the centre moved.
+ * Under s_mtx and the interface lock. */
+static bool view_old(void)
+{
+    if (!s_have_pos) return false;
+    bool whole = s_whole;
+    if (!s_shown || s_shown_whole != whole || s_shown_dark != (theme_current() == THEME_DARK)
+        || s_shown_layers != stored_layers() || s_shown_names != names_off() || s_shown_route != route_generation() + (ov_back_generation() << 16)) return true;
+    if (whole) {   /* only the rider moves on it */
+        double dx = mapfile_lon_to_px(s_gps_lon, s_shown_zoom) - mapfile_lon_to_px(s_shown_gps_lon, s_shown_zoom);
+        double dy = mapfile_lat_to_py(s_gps_lat, s_shown_zoom) - mapfile_lat_to_py(s_shown_gps_lat, s_shown_zoom);
+        return (hypot(dx, dy) >= WHOLE_MOVE_PX || angle_diff(s_shown_heading, s_heading) > HEADING_REDRAW)
+               && esp_timer_get_time() - s_shown_at > (int64_t)WHOLE_REFRESH_MS * 1000;
+    }
+    if (s_shown_zoom != s_zoom || s_shown_heading_up != s_heading_up
+        || angle_diff(s_shown_heading, s_heading) > HEADING_REDRAW) return true;
+    double dx = mapfile_lon_to_px(s_lon, s_zoom) - mapfile_lon_to_px(s_shown_lon, s_zoom);
+    double dy = mapfile_lat_to_py(s_lat, s_zoom) - mapfile_lat_to_py(s_shown_lat, s_zoom);
+    int px = ov_power_asleep() ? MOVE_PX : FOLLOW_PX;
+    if (fabs(dx) > px || fabs(dy) > px) return true;
+    /* the trail grew (or was reset) without the centre moving much: the
+     * marker's tail catches up now and then rather than every second */
+    return s_shown_trail != trail_generation() && esp_timer_get_time() - s_shown_at > (int64_t)TRAIL_REFRESH_MS * 1000;
+}
+
+void mapview_follow(void)
+{
+    if (!s_visible || !s_task || s_busy) return;
+    if (xSemaphoreTake(s_mtx, 0) != pdTRUE) return;   /* a render has just started: refresh_cb looks again */
+    bool need = view_old();
+    xSemaphoreGive(s_mtx);
+    if (need) xTaskNotifyGive(s_task);
+}
+
 /* Re-render when the centre drifted or the zoom changed (LVGL task). */
 static void refresh_cb(lv_timer_t *t)
 {
     /* A render holds s_mtx for its whole length: waiting for it here froze the interface
-     * (37-121 ms measured on the device). These two do not wait; if the mutex is taken they
-     * try again on the next tick (500 ms). */
+     * (37-121 ms measured on the device). Nothing here waits; if the mutex is taken it
+     * tries again on the next tick (500 ms). */
     off_map_show(0);
     sync_recenter_btn();
     sync_route_btn();
     sync_map_btns();
     if (s_whole && !route_loaded()) whole_set(false);
-    if (!s_visible || !s_task || s_busy) return;
-    xSemaphoreTake(s_mtx, portMAX_DELAY);
-    bool whole = s_whole;
-    bool need = s_have_pos && (!s_shown || s_shown_whole != whole || s_shown_dark != (theme_current() == THEME_DARK)
-                               || s_shown_layers != stored_layers() || s_shown_names != names_off() || s_shown_route != route_generation() + (ov_back_generation() << 16)
-                               || (!whole && (s_shown_zoom != s_zoom || s_shown_heading_up != s_heading_up
-                                              || angle_diff(s_shown_heading, s_heading) > HEADING_REDRAW)));
-    if (s_have_pos && !need && whole) {   /* only the rider moves on it */
-        double dx = mapfile_lon_to_px(s_gps_lon, s_shown_zoom) - mapfile_lon_to_px(s_shown_gps_lon, s_shown_zoom);
-        double dy = mapfile_lat_to_py(s_gps_lat, s_shown_zoom) - mapfile_lat_to_py(s_shown_gps_lat, s_shown_zoom);
-        need = (hypot(dx, dy) >= WHOLE_MOVE_PX || angle_diff(s_shown_heading, s_heading) > HEADING_REDRAW)
-               && esp_timer_get_time() - s_shown_at > (int64_t)WHOLE_REFRESH_MS * 1000;
-    } else if (s_have_pos && !need) {
-        double dx = mapfile_lon_to_px(s_lon, s_zoom) - mapfile_lon_to_px(s_shown_lon, s_zoom);
-        double dy = mapfile_lat_to_py(s_lat, s_zoom) - mapfile_lat_to_py(s_shown_lat, s_zoom);
-        need = fabs(dx) > MOVE_PX || fabs(dy) > MOVE_PX;
-    }
-    /* the trail grew (or was reset) without the centre moving much: the
-     * marker's tail catches up now and then rather than every second */
-    if (s_have_pos && !need && !whole && s_shown_trail != trail_generation()) {
-        need = esp_timer_get_time() - s_shown_at > (int64_t)TRAIL_REFRESH_MS * 1000;
-    }
-    xSemaphoreGive(s_mtx);
-    if (need) xTaskNotifyGive(s_task);
+    mapview_follow();
 }
 
 static lv_obj_t *s_scale_line, *s_scale_lbl;
@@ -2171,61 +2184,100 @@ typedef struct {
     const mapfile_t *mf;
     double lat, lon;
     float m_lon;
-    ov_arms_t *arms;
-} arms_ctx_t;
+    ov_arms_t *arms;   /* NULL: not asked for */
+    ov_ways_t *ways;   /* NULL: no memory for it */
+    ov_roads_t *roads; /* NULL: not asked for */
+    bool failed;       /* some roads could not be read */
+} around_ctx_t;
 
-static void arms_cb(const mapfile_way_t *w, void *ctx)
+static void around_cb(const mapfile_way_t *w, void *ctx)
 {
     static float *east, *north;   /* under s_mtx; one PSRAM block taken on first use (16 KB less internal .bss) */
+    around_ctx_t *c = ctx;
     if (!east) {
         east = malloc(2 * MAPFILE_MAX_POINTS * sizeof *east);
         if (!east) {
             static bool warned;
             if (!warned) { warned = true; ESP_LOGW(TAG, "no PSRAM for the junction scratch: turns and junctions not detected"); }
+            c->failed = true;
             return;
         }
         north = east + MAPFILE_MAX_POINTS;
     }
-    arms_ctx_t *c = ctx;
-    bool road = false;
-    for (int i = 0; i < w->tag_count && !road; i++) {
-        road = w->tags[i] < c->mf->n_way_tags && strncmp(c->mf->way_tags[w->tags[i]], "highway=", 8) == 0;
+    const char *road = NULL;
+    bool bikes = false;
+    for (int i = 0; i < w->tag_count; i++) {
+        if (w->tags[i] >= c->mf->n_way_tags) continue;
+        const char *tag = c->mf->way_tags[w->tags[i]];
+        if (!road && strncmp(tag, "highway=", 8) == 0) road = tag;
+        bikes |= ov_way_bikes(tag);
     }
     if (!road || w->n_points > MAPFILE_MAX_POINTS) return;
     for (int i = 0; i < w->n_points; i++) {
         east[i] = (float)(w->lon[i] - c->lon * 1e6) * c->m_lon;
         north[i] = (float)(w->lat[i] - c->lat * 1e6) * 0.11132f;
     }
-    ov_arms_way(c->arms, east, north, w->n_points, w->name);
+    ov_way_t kind = ov_way_kind(road, bikes);
+    if (c->arms) ov_arms_way(c->arms, east, north, w->n_points, w->name, kind);
+    if (c->ways) ov_ways_add(c->ways, east, north, w->n_points, w->name, kind);
+    if (c->roads) ov_roads_add(c->roads, east, north, w->n_points, kind);
 }
 
-bool mapview_arms(double lat, double lon, ov_arms_t *arms)
+/* Reads the ways of the tiles touched by a box around the point (half sides in degrees). Under s_mtx.
+ * False when no map covers it. */
+static bool read_around(double lat, double lon, double d_lat, double d_lon, around_ctx_t *c)
 {
-    if (!s_mtx) return false;
-    bool found = false;
-    xSemaphoreTake(s_mtx, portMAX_DELAY);
-    for (int i = 0; i < s_nmaps && !found; i++) {
+    for (int i = 0; i < s_nmaps; i++) {
         mapfile_t *mf = &s_maps[i].mf;
         double la = lat, lo = lon;
         if (s_maps[i].gcj02) wgs_to_gcj(la, lo, &la, &lo);
         const mapfile_zoom_interval_t *z = mapfile_interval(mf, 15);
         if (!z || !mapfile_contains(mf, (int32_t)(la * 1e6), (int32_t)(lo * 1e6))) continue;
-        found = true;
-        arms_ctx_t c = { .mf = mf, .lat = la, .lon = lo, .arms = arms,
-                         .m_lon = 0.11132f * (float)cos(la * M_PI / 180.0) };
+        c->mf = mf;
+        c->lat = la;
+        c->lon = lo;
+        c->m_lon = 0.11132f * (float)cos(la * M_PI / 180.0);
         mf->filter = NULL;
         mf->poi = NULL;
-        /* the tiles touched by a box of about 40 m around the point */
-        double d = 0.0004;
-        uint32_t x0 = (uint32_t)(mapfile_lon_to_px(lo - d, z->base_zoom) / 256), x1 = (uint32_t)(mapfile_lon_to_px(lo + d, z->base_zoom) / 256);
-        uint32_t y0 = (uint32_t)(mapfile_lat_to_py(la + d, z->base_zoom) / 256), y1 = (uint32_t)(mapfile_lat_to_py(la - d, z->base_zoom) / 256);
+        uint32_t x0 = (uint32_t)(mapfile_lon_to_px(lo - d_lon, z->base_zoom) / 256), x1 = (uint32_t)(mapfile_lon_to_px(lo + d_lon, z->base_zoom) / 256);
+        uint32_t y0 = (uint32_t)(mapfile_lat_to_py(la + d_lat, z->base_zoom) / 256), y1 = (uint32_t)(mapfile_lat_to_py(la - d_lat, z->base_zoom) / 256);
         for (uint32_t ty = y0; ty <= y1; ty++) {
             for (uint32_t tx = x0; tx <= x1; tx++) {
                 if (tx < z->tx0 || tx >= z->tx0 + z->tw || ty < z->ty0 || ty >= z->ty0 + z->th) continue;
-                mapfile_read_base_tile(mf, z, tx, ty, 15, NULL, arms_cb, &c);
+                if (mapfile_read_base_tile(mf, z, tx, ty, 15, NULL, around_cb, c) != ESP_OK) c->failed = true;
             }
         }
+        return true;
     }
+    return false;
+}
+
+bool mapview_arms(double lat, double lon, ov_arms_t *arms)
+{
+    if (!s_mtx) return false;
+    static ov_ways_t *ways;   /* under s_mtx; one PSRAM block taken on first use (10 KB) */
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    if (!ways) {
+        ways = malloc(sizeof *ways);
+        static bool warned;
+        if (!ways && !warned) { warned = true; ESP_LOGW(TAG, "no PSRAM for the road pieces: some junctions not detected"); }
+    }
+    if (ways) ways->n = ways->n_pts = 0;
+    around_ctx_t c = { .arms = arms, .ways = ways };
+    bool found = read_around(lat, lon, 0.0004, 0.0004, &c);   /* about 40 m */
+    if (found && ways) ov_arms_join(arms, ways);
+    xSemaphoreGive(s_mtx);
+    return found;
+}
+
+bool mapview_roads(double lat, double lon, ov_roads_t *roads)
+{
+    roads->n = roads->n_pts = 0;
+    if (!s_mtx) return false;
+    const double d = OV_RING_REACH_M / 111320.0;
+    around_ctx_t c = { .roads = roads };
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    bool found = read_around(lat, lon, d, d / cos(lat * M_PI / 180.0), &c) && !c.failed;
     xSemaphoreGive(s_mtx);
     return found;
 }

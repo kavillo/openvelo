@@ -11,7 +11,6 @@
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
-#include "esp_random.h"
 #include "l10n.h"
 #include "ov_clock.h"
 #include "ov_form.h"
@@ -21,6 +20,7 @@
 #include "ov_upload.h"
 #include "ov_mapdl.h"
 #include "ov_net.h"
+#include "ov_phonepass.h"
 #include "ov_upload_name.h"
 #include "ov_wifi.h"
 #include "ride.h"
@@ -502,8 +502,8 @@ void ov_upload_start(void)
         message("Wi-Fi occupato, riprova tra poco");
         return;
     }
-    /* random once the radio is on; before that esp_random() is only pseudo random, enough for a short window */
-    snprintf(s_info.password, sizeof s_info.password, "%08lu", (unsigned long)(esp_random() % 100000000u));
+    _Static_assert(sizeof s_info.password > OV_PHONEPASS_LEN, "the password does not fit");
+    ov_phonepass_get(s_info.password);
     snprintf(s_info.ssid, sizeof s_info.ssid, "OpenVelo");
     message("Accendo il Wi-Fi...");
     s_running = true;

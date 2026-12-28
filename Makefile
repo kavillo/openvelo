@@ -442,6 +442,9 @@ $(BUILD)/test_ov_netkeep: test/app/test_ov_netkeep.c app/main/ov_netkeep.c app/m
 $(BUILD)/test_ov_wifi_store: test/app/test_ov_wifi_store.c app/main/ov_wifi_store.c app/main/ov_wifi.c app/main/ov_wifi.h app/main/ov_store.h | $(BUILD)
 	$(CC) -Isim/app/shim $(CFLAGS) -pthread -Iapp/main -o $@ test/app/test_ov_wifi_store.c app/main/ov_wifi_store.c app/main/ov_wifi.c
 
+$(BUILD)/test_ov_phonepass: test/app/test_ov_phonepass.c app/main/ov_phonepass.c app/main/ov_phonepass.h app/main/ov_store.h | $(BUILD)
+	$(CC) -Isim/app/shim $(CFLAGS) -Iapp/main -o $@ test/app/test_ov_phonepass.c
+
 netkeep-test: $(BUILD)/test_ov_netkeep $(BUILD)/test_ov_wifi_store $(BUILD)/test_ov_netkeep_mt
 	$(BUILD)/test_ov_netkeep
 	$(BUILD)/test_ov_netkeep_mt
@@ -498,7 +501,7 @@ WIFI_FAKE_H := freertos/FreeRTOS.h freertos/task.h freertos/event_groups.h esp_e
                esp_http_server.h esp_random.h
 RADIO_SRCS := app/main/ov_scan.c app/main/wifi_aid.c app/main/ov_mapnet.c app/main/ov_upload.c app/main/ov_net.c app/main/ov_net_esp.c \
               app/main/ov_wifi.c app/main/ov_form.c app/main/ov_upload_name.c app/main/ov_netkeep.c app/main/ov_netkeep_esp.c
-$(BUILD)/test_ov_radio: test/app/test_ov_radio.c test/app/fake_wifi.h $(RADIO_SRCS) app/main/ov_scan.h app/main/wifi_aid.h app/main/ov_mapnet.h app/main/ov_upload.h app/main/ov_upload_page.inc app/main/ov_mapdl.h app/main/ov_update.h app/main/ov_newver.h app/main/utc.h app/main/ov_net.h app/main/ov_netkeep.h app/main/ov_netkeep_esp.h app/main/ov_wifi.h app/main/ov_form.h app/main/ov_czech.h app/main/ov_conn.h app/main/ride.h app/main/route.h | $(BUILD)
+$(BUILD)/test_ov_radio: test/app/test_ov_radio.c test/app/fake_wifi.h $(RADIO_SRCS) app/main/ov_scan.h app/main/wifi_aid.h app/main/ov_mapnet.h app/main/ov_upload.h app/main/ov_phonepass.h app/main/ov_upload_page.inc app/main/ov_mapdl.h app/main/ov_update.h app/main/ov_newver.h app/main/utc.h app/main/ov_net.h app/main/ov_netkeep.h app/main/ov_netkeep_esp.h app/main/ov_wifi.h app/main/ov_form.h app/main/ov_czech.h app/main/ov_conn.h app/main/ride.h app/main/route.h | $(BUILD)
 	@for h in $(WIFI_FAKE_H); do mkdir -p $(WIFI_FAKE)/$$(dirname $$h); echo '#include "fake_wifi.h"' > $(WIFI_FAKE)/$$h; done
 	$(CC) -I$(WIFI_FAKE) -Iapp/main $(CFLAGS) -Wno-format-truncation -Itest/app -Wl,--wrap=fopen,--wrap=stat,--wrap=unlink,--wrap=rename -o $@ test/app/test_ov_radio.c $(RADIO_SRCS)
 
@@ -533,7 +536,7 @@ fieldfmt-test: $(BUILD)/test_ov_fieldfmt
 $(BUILD)/test_ov_towns: test/app/test_ov_towns.c app/main/ov_towns.c app/main/ov_towns.h | $(BUILD)
 	$(CC) $(CFLAGS) -Iapp/main -o $@ test/app/test_ov_towns.c app/main/ov_towns.c -lm
 
-upload-test: $(BUILD)/test_ov_tr_fit $(BUILD)/test_mapnames_fold $(BUILD)/test_mapnames_place $(BUILD)/test_mapfile_poi $(BUILD)/test_ov_mapdl $(BUILD)/test_ov_mapdl_esp $(BUILD)/test_ov_update $(BUILD)/test_ov_update_write $(BUILD)/test_ov_mapfiles $(BUILD)/test_ov_upload $(BUILD)/test_ov_form $(BUILD)/test_ov_wifi $(BUILD)/test_ov_t9 $(BUILD)/test_ov_calib
+upload-test: $(BUILD)/test_ov_phonepass $(BUILD)/test_ov_tr_fit $(BUILD)/test_mapnames_fold $(BUILD)/test_mapnames_place $(BUILD)/test_mapfile_poi $(BUILD)/test_ov_mapdl $(BUILD)/test_ov_mapdl_esp $(BUILD)/test_ov_update $(BUILD)/test_ov_update_write $(BUILD)/test_ov_mapfiles $(BUILD)/test_ov_upload $(BUILD)/test_ov_form $(BUILD)/test_ov_wifi $(BUILD)/test_ov_t9 $(BUILD)/test_ov_calib
 	$(BUILD)/test_ov_tr_fit
 	$(BUILD)/test_mapnames_fold
 	$(BUILD)/test_mapnames_place
@@ -544,6 +547,7 @@ upload-test: $(BUILD)/test_ov_tr_fit $(BUILD)/test_mapnames_fold $(BUILD)/test_m
 	$(BUILD)/test_ov_update_write
 	$(BUILD)/test_ov_mapfiles
 	$(BUILD)/test_ov_upload
+	$(BUILD)/test_ov_phonepass
 	$(BUILD)/test_ov_form
 	$(BUILD)/test_ov_wifi
 	$(BUILD)/test_ov_t9

@@ -25,7 +25,7 @@ openvelo/
   .txn/                  transaction records for multi-file installs (section 5)
   config/  maps/  routes/  rides/  bikes/  styles/  fonts/  logs/  cache/  ble/
 ```
-- `ble/` holds the pairing key of one phone: keep it out of backups you share. `config/` also holds the passwords of the saved Wi-Fi networks.
+- `ble/` holds the pairing key of one phone: keep it out of backups you share. `config/` also holds the passwords of the saved Wi-Fi networks and, if the owner wants a fixed one, that of the network for the phone (`phonepass`).
 - **Creation of `openvelo/` is itself a write** and happens only when a user starts an install through a tool that has passed the preconditions in section 8.
 - The firmware can also make `openvelo/` and `LAYOUT`, only after the owner taps "Prepara" on the screen: on the page of the first start, or in Settings > System > "Prepara la memoria". The first start asks only when the volume is mounted and has no `openvelo` entry. If making them fails halfway, the firmware removes what it has just made (`LAYOUT`, and the folder only if it is empty), so that it can be tried again. It refuses when an `openvelo` entry already exists without a valid `LAYOUT` (the collision rule below), and it writes nothing else outside `openvelo/`.
 - Names: ASCII letters, digits, `.`, `-`, `_`; at most 64 characters per component and 200 per path; no leading or trailing dot or space; case-insensitive uniqueness; no Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`..`COM9`, `LPT1`..`LPT9`) with or without extension. Reason: the volume is shared with Windows, macOS, Linux and with a firmware using FAT long names.

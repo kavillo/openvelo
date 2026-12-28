@@ -18,6 +18,7 @@ Thanks also to Vitalii Tomin (HighwayStar) and the contributors of [c606-oss](ht
 - **Elevation field**: the elevation of the route, or of the ride so far. Tap it to see all of it, 1 km or 150 m.
 - **Turns**: each activity can switch off the turn cards and the zoom at turns.
 - **Map**: tap it to see the whole route; zoom out to 5 km on the scale bar.
+- **Phone transfer**: an option keeps the same Wi-Fi password every time.
 
 See the [user guide](docs/guide/user-guide.md) for details, and the [full list of changes](https://github.com/FAKKIUZ/openvelo/compare/main...kavillo:openvelo:my-changes).
 

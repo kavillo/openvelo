@@ -40,6 +40,7 @@
 #include "l10n.h"
 #include "mapview.h"
 #include "ov_keyflow.h"
+#include "ov_phonepass.h"
 #include "ov_upload.h"
 #include "ride.h"
 #include "route.h"
@@ -347,7 +348,12 @@ bool ov_scan_failed(void) { return false; }
 int ov_scan_count(void) { return 3; }
 const ov_wifi_seen_t *ov_scan_get(int i) { return i >= 0 && i < 3 ? &s_seen[i] : NULL; }
 static ov_upload_info_t s_rx;
-void ov_upload_start(void) { s_rx = (ov_upload_info_t){ .ssid = "OpenVelo", .password = "00000000", .ready = true, .message = "Simulatore: nessun Wi-Fi vero" }; }
+void ov_upload_start(void)
+{
+    s_rx = (ov_upload_info_t){ .ssid = "OpenVelo", .password = "00000000", .ready = true, .message = "Simulatore: nessun Wi-Fi vero" };
+    if (ov_phonepass_fixed()) ov_phonepass_get(s_rx.password);
+}
+uint32_t esp_random(void) { return (uint32_t)random() << 8 ^ (uint32_t)random(); }
 /* command 'd i n': the phone "sends" route i of n; 'd 0 0': it leaves the network; 'd 1 0': one alone that cannot be read */
 static void route_from_phone(int i, int n)
 {

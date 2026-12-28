@@ -30,6 +30,7 @@
 #include "ov_senslink.h"
 #include "ov_sensrun.h"
 #include "ov_keys.h"
+#include "ov_phonepass.h"
 #include "ov_upload.h"
 #include "ov_wifi.h"
 #include "ov_t9.h"
@@ -5969,6 +5970,15 @@ static void autoupd_cb(lv_event_t *e)
     config_save();
 }
 
+static void phonepass_cb(lv_event_t *e)
+{
+    if (!ov_phonepass_set_fixed(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED))) {
+        ov_store_take_failed();   /* told here */
+        ui_toast_icon(UI_TOAST_WARN, "Non riuscito, riprova");
+    }
+    lv_async_call(async_rebuild, NULL);   /* the note below, or the switch back as it was */
+}
+
 static void bt_cb(lv_event_t *e)
 {
     config_get()->bt_on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
@@ -6065,6 +6075,8 @@ static void services_build(lv_obj_t *root, int arg)
     if (s_phone_drawn != PHONE_HIDDEN) val_row(list, "Telefono", NULL, phone_text(s_phone_drawn), phone_cb, NULL);
     val_row(list, "Notifiche", NULL, "", notif_cb, NULL);
     val_row(list, "Percorsi e nomi", NULL, "", receive_cb, NULL);
+    tog_row(list, "Password fissa", ov_phonepass_fixed(), phonepass_cb, NULL);
+    if (ov_phonepass_fixed()) note(list, "La rete OpenVelo per il telefono usa sempre la stessa password. Per cambiarla, spegni e riaccendi.");
     info(root, "Percorsi e nomi si caricano dal telefono via Wi-Fi. Fuori dalla corsa il Wi-Fi si collega da solo alle reti salvate; quando parti si spegne. Con gli aggiornamenti automatici, ora, dati GPS e avviso di nuove versioni arrivano da Internet; niente si installa da solo. Strava non è ancora disponibile.");
 }
 

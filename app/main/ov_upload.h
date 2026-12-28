@@ -1,5 +1,6 @@
 /* openvelo: receive a GPX route from a phone. SPDX-License-Identifier: GPL-3.0-or-later
- * The device opens its own WPA2 network and a one-page web server; nothing is stored about the network and
+ * The device opens its own WPA2 network and a one-page web server; nothing is stored about the network, except
+ * a fixed password if the rider wants one (ov_phonepass.h), and
  * the radio is off again after ov_upload_stop(). Files from the phone only go to openvelo/routes/, never overwriting;
  * the phone may download the rides of openvelo/rides/, read only. */
 #pragma once
@@ -11,7 +12,7 @@
 
 typedef struct {
     char ssid[24];
-    char password[12];       /* new at every start */
+    char password[12];       /* new at every start, or the fixed one: ov_phonepass.h */
     char message[64];        /* what is happening, to show */
     char received[40];       /* last stored file name, "" = none yet */
     bool ready;              /* network and server are up */

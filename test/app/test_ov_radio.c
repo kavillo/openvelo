@@ -410,7 +410,7 @@ esp_err_t httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u)
     f.pages++;
     return ESP_OK;
 }
-uint32_t esp_random(void) { return 42; }
+void ov_phonepass_get(char *out) { strcpy(out, "00000042"); }
 language_t l10n_current(void) { return LANG_IT; }
 esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s) { s_reply = s; return ESP_OK; }
 esp_err_t httpd_resp_sendstr_chunk(httpd_req_t *r, const char *s) { abort(); }

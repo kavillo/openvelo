@@ -369,6 +369,7 @@ static void route_from_phone(int i, int n)
     }
     ov_upload_count(&s_rx, i, n, f != NULL);
 }
+void ov_upload_set_names(const ov_upload_profile_t *now) { (void)now; }
 bool ov_upload_take_profile(ov_upload_profile_t *out) { (void)out; return false; }
 void ov_upload_stop(void) {}
 static int s_wifi_from_phone;   /* command 'w 1': the phone "sends" a network */

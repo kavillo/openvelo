@@ -1353,6 +1353,23 @@ static void receive_close(void)
     s_rx_qr = s_rx_text = s_rx_steps = NULL;
 }
 
+/* the names in use, as the screen shows them, for the fields of the phone page */
+static void phone_names_give(void)
+{
+    ov_upload_profile_t p;
+    memset(&p, 0, sizeof p);
+    snprintf(p.name, sizeof p.name, "%s", config_get()->name);
+    for (int i = 0; i < OV_UPLOAD_BIKES && i < ov_bikes_count(); i++) {
+        const char *own = ov_bike(i)->name, *t = ov_tr_fit(own, sizeof p.bike[i] - 1);
+        snprintf(p.bike[i], sizeof p.bike[i], "%s", t[0] ? t : own);
+    }
+    for (int i = 0; i < OV_UPLOAD_ACTS && i < ov_profile_count(); i++) {
+        const char *own = ov_profile(i)->name, *t = ov_tr_fit(own, sizeof p.activity[i] - 1);
+        snprintf(p.activity[i], sizeof p.activity[i], "%s", t[0] ? t : own);
+    }
+    ov_upload_set_names(&p);
+}
+
 static void receive_build(lv_obj_t *root, int arg)   /* arg 1: opened to download rides */
 {
     title_bar(root, arg ? "Corse sul telefono" : "Ricevi percorso");
@@ -1373,6 +1390,7 @@ static void receive_build(lv_obj_t *root, int arg)   /* arg 1: opened to downloa
     lv_obj_set_width(s_rx_text, LCD_H_RES - 20);
     lv_label_set_long_mode(s_rx_text, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(s_rx_text, LV_TEXT_ALIGN_CENTER, 0);
+    phone_names_give();
     ov_upload_start();
     ov_upload_info_t info;
     ov_upload_info(&info);
@@ -6128,6 +6146,7 @@ static void phone_names_cb(lv_timer_t *t)
         if (p.bike[i][0]) ov_bikes_set_name(i, p.bike[i]);
     for (int i = 0; i < OV_UPLOAD_ACTS; i++)
         if (p.activity[i][0]) ov_profile_set_name(i, p.activity[i]);
+    phone_names_give();
     if (s_depth && s_st[s_depth - 1].build != receive_build) rebuild_top();   /* not the receive page: it would restart the server */
 }
 

@@ -38,6 +38,9 @@ typedef struct { char ssid[33]; char pass[65]; } ov_upload_wifi_t;
 /* true once when the phone sent a network since the last call */
 bool ov_upload_take_wifi(ov_upload_wifi_t *out);
 
+/* The names there are now, for the page to show: the screen task gives them before ov_upload_start() and after a change.
+ * An empty bike or activity is one that does not exist: the page has no field for it and a name sent for it is refused. */
+void ov_upload_set_names(const ov_upload_profile_t *now);
 void ov_upload_start(void);
 /* true once, with the names, when the phone sent some since the last call */
 bool ov_upload_take_profile(ov_upload_profile_t *out);

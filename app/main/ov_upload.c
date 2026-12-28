@@ -37,6 +37,7 @@ static ov_upload_info_t s_info;
 static volatile bool s_stop, s_running, s_leaving;
 static ov_upload_profile_t s_profile;
 static bool s_profile_new;
+static ov_upload_profile_t s_names;   /* the names in use, a copy: the lists belong to the screen task */
 static ov_upload_wifi_t s_wifi;
 static bool s_wifi_new;
 
@@ -115,6 +116,36 @@ bool ov_upload_take_profile(ov_upload_profile_t *out)
     return is_new;
 }
 
+void ov_upload_set_names(const ov_upload_profile_t *now)
+{
+    taskENTER_CRITICAL(&s_mux);
+    s_names = *now;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+static void names_now(ov_upload_profile_t *out)
+{
+    taskENTER_CRITICAL(&s_mux);
+    *out = s_names;
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+/* "name=...", "b0=...", "a0=...", one on each line; only the bikes and activities that exist */
+static esp_err_t names_get(httpd_req_t *req)
+{
+    ov_upload_profile_t p;
+    names_now(&p);
+    char t[(1 + OV_UPLOAD_BIKES + OV_UPLOAD_ACTS) * (OV_UPLOAD_TEXT + 6)];
+    int n = snprintf(t, sizeof t, "name=%s\n", p.name);
+    for (int i = 0; i < OV_UPLOAD_BIKES; i++)
+        if (p.bike[i][0]) n += snprintf(t + n, sizeof t - (size_t)n, "b%d=%s\n", i, p.bike[i]);
+    for (int i = 0; i < OV_UPLOAD_ACTS; i++)
+        if (p.activity[i][0]) n += snprintf(t + n, sizeof t - (size_t)n, "a%d=%s\n", i, p.activity[i]);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, t);
+}
+
 /* names from the phone: a small URL-encoded form, kept until the screen task takes it */
 static esp_err_t profile_post(httpd_req_t *req)
 {
@@ -130,19 +161,21 @@ static esp_err_t profile_post(httpd_req_t *req)
         got += (size_t)n;
     }
     body[got] = 0;
-    ov_upload_profile_t p;
+    ov_upload_profile_t p, now;
+    names_now(&now);
     memset(&p, 0, sizeof p);
     bool any = ov_form_get(body, "name", p.name, sizeof p.name);
     for (int i = 0; i < OV_UPLOAD_BIKES; i++) {
         char key[4] = { 'b', (char)('0' + i), 0 };
-        if (ov_form_get(body, key, p.bike[i], sizeof p.bike[i])) any = true;
+        if (now.bike[i][0] && ov_form_get(body, key, p.bike[i], sizeof p.bike[i])) any = true;
     }
     for (int i = 0; i < OV_UPLOAD_ACTS; i++) {
         char key[4] = { 'a', (char)('0' + i), 0 };
-        if (ov_form_get(body, key, p.activity[i], sizeof p.activity[i])) any = true;
+        if (now.activity[i][0] && ov_form_get(body, key, p.activity[i], sizeof p.activity[i])) any = true;
     }
     if (!any) {
         message("Nessun nome da salvare");
+        httpd_resp_set_status(req, "400 Bad Request");   /* the page keeps the names as not saved */
         return answer(req, "Niente da salvare", "Nothing to save");
     }
     taskENTER_CRITICAL(&s_mux);
@@ -388,7 +421,7 @@ static esp_err_t rides_get(httpd_req_t *req)
         snprintf(path, sizeof path, TRACKLOG_DIR "/%s", names[i]);
         if (stat(path, &st) != 0 || ov_recover_is_open(path)) continue;   /* the ride being written */
         ov_ride_label(names[i], label, sizeof label);
-        snprintf(row, sizeof row, "<p><a href='/ride?f=%s' download='%s'>%s</a> &middot; %ld kB",
+        snprintf(row, sizeof row, "<a href='/ride?f=%s' download='%s'>%s<span>%ld kB</span></a>",
                  names[i], names[i], label, (long)((st.st_size + 1023) / 1024));
         if (httpd_resp_sendstr_chunk(req, row) != ESP_OK) break;
     }
@@ -465,6 +498,8 @@ static void worker(void *arg)
     static const httpd_uri_t ride = { .uri = "/ride", .method = HTTP_GET, .handler = ride_get };
     TRY(httpd_register_uri_handler(server, &list));
     TRY(httpd_register_uri_handler(server, &ride));
+    static const httpd_uri_t names = { .uri = "/names", .method = HTTP_GET, .handler = names_get };
+    TRY(httpd_register_uri_handler(server, &names));   /* the 8th: HTTPD_DEFAULT_CONFIG has room for 8 */
     taskENTER_CRITICAL(&s_mux);
     s_info.ready = true;
     taskEXIT_CRITICAL(&s_mux);

@@ -355,7 +355,8 @@ esp_err_t esp_vfs_fat_info(const char *path, uint64_t *total, uint64_t *free_) {
 
 /* the phone page: the server starts and stops; the requests made are a network (wifi_form), routes and a map (routes_sent) */
 struct fake_server { int unused; };
-static esp_err_t (*s_wifi_post)(httpd_req_t *req), (*s_route_post)(httpd_req_t *req), (*s_map_post)(httpd_req_t *req);
+static esp_err_t (*s_wifi_post)(httpd_req_t *req), (*s_route_post)(httpd_req_t *req), (*s_map_post)(httpd_req_t *req),
+                 (*s_names_get)(httpd_req_t *req), (*s_profile_post)(httpd_req_t *req);
 static const char *s_body, *s_reply, *s_query, *s_status;
 static ride_mode_t s_ride;
 ride_mode_t ride_mode(void) { return s_ride; }
@@ -407,17 +408,26 @@ esp_err_t httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u)
     if (!strcmp(u->uri, "/wifi")) s_wifi_post = u->handler;
     if (!strcmp(u->uri, "/upload")) s_route_post = u->handler;
     if (!strcmp(u->uri, "/map")) s_map_post = u->handler;
+    if (!strcmp(u->uri, "/names")) s_names_get = u->handler;
+    if (!strcmp(u->uri, "/profile")) s_profile_post = u->handler;
     f.pages++;
+    assert(f.pages <= 8);          /* HTTPD_DEFAULT_CONFIG: max_uri_handlers */
     return ESP_OK;
 }
 void ov_phonepass_get(char *out) { strcpy(out, "00000042"); }
 language_t l10n_current(void) { return LANG_IT; }
-esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s) { s_reply = s; return ESP_OK; }
+esp_err_t httpd_resp_sendstr(httpd_req_t *r, const char *s)
+{
+    static char copy[1024];        /* the text may be on the stack of the handler */
+    assert(strlen(s) < sizeof copy);
+    s_reply = strcpy(copy, s);
+    return ESP_OK;
+}
 esp_err_t httpd_resp_sendstr_chunk(httpd_req_t *r, const char *s) { abort(); }
 esp_err_t httpd_resp_send_chunk(httpd_req_t *r, const char *s, ssize_t n) { abort(); }
-esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *s) { abort(); }
+esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *s) { assert(strstr(s, "utf-8")); return ESP_OK; }
 esp_err_t httpd_resp_set_status(httpd_req_t *r, const char *s) { s_status = s; return ESP_OK; }
-esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *k, const char *v) { abort(); }
+esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *k, const char *v) { assert(!strcmp(v, "no-store")); return ESP_OK; }
 int httpd_req_recv(httpd_req_t *r, char *buf, size_t n)      /* in pieces */
 {
     n = n > 7 ? 7 : n;
@@ -876,7 +886,7 @@ static void phone_visit(void)
 {
     switch (++s_steps) {
     case 1:
-        assert(ready() && f.server && f.pages == 7 && shown("In attesa del telefono") && !f.icon);
+        assert(ready() && f.server && f.pages == 8 && shown("In attesa del telefono") && !f.icon);
         assert(ov_scan_start() == ESP_ERR_INVALID_STATE && wifi_aid_start() == ESP_ERR_INVALID_STATE);
         phone(true);
         assert(f.icon && shown("Dispositivo connesso"));
@@ -921,6 +931,35 @@ static void wifi_forms(void)
     assert(!wifi_form(body, "", "") && strstr(s_reply, "Password non valida"));
     assert(!wifi_form("ssid=0123456789abcdef0123456789abcdefg&pass=password", "", "") && strstr(s_reply, "Nome della rete"));
     assert(!wifi_form("ssid=++&pass=password", "", "") && !wifi_form("pass=password", "", "") && strstr(s_reply, "Scrivi il nome"));
+}
+
+/* the names of the page: only what exists is shown and taken */
+static bool names_form(const char *body, ov_upload_profile_t *out)
+{
+    httpd_req_t r = { .content_len = strlen(body) };
+    s_body = body;
+    s_reply = s_status = NULL;
+    assert(s_profile_post(&r) == ESP_OK && s_reply);
+    bool taken = ov_upload_take_profile(out);
+    assert(taken == !s_status && !strcmp(s_reply, taken ? "Nomi salvati sul dispositivo" : "Niente da salvare"));
+    return taken;
+}
+static void names_forms(void)
+{
+    httpd_req_t r = { 0 };
+    ov_upload_profile_t p = { .name = "Mario", .bike = { "La mia bici" }, .activity = { "Strada", "Gravel = \xC3\xA8" } }, got;
+    ov_upload_set_names(&p);
+    assert(s_names_get(&r) == ESP_OK && !strcmp(s_reply, "name=Mario\nb0=La mia bici\na0=Strada\na1=Gravel = \xC3\xA8\n"));
+    assert(names_form("b0=Rossa&a1=Bosco", &got) && !strcmp(got.bike[0], "Rossa") && !strcmp(got.activity[1], "Bosco"));
+    assert(!got.name[0] && !got.activity[0][0]);
+    assert(!names_form("b2=Terza", &got) && !names_form("a2=MTB&b1=Due", &got) && !names_form("b0=", &got));
+    assert(names_form("b2=Terza&name=Luca", &got) && !strcmp(got.name, "Luca") && !got.bike[2][0]);
+    memset(&p, 'W', sizeof p);     /* the longest names all fit in the answer */
+    p.name[OV_UPLOAD_TEXT - 1] = 0;
+    for (int i = 0; i < OV_UPLOAD_BIKES; i++) p.bike[i][OV_UPLOAD_TEXT - 1] = 0;
+    for (int i = 0; i < OV_UPLOAD_ACTS; i++) p.activity[i][OV_UPLOAD_TEXT - 1] = 0;
+    ov_upload_set_names(&p);
+    assert(s_names_get(&r) == ESP_OK && strlen(s_reply) == 5 + 14 * 3 + 15 * OV_UPLOAD_TEXT);
 }
 
 /* one request as the page makes it; true: the route was taken */
@@ -1006,6 +1045,7 @@ static void upload(void)
     all_off();
     assert(s_steps == 2 && !ready() && shown("Dispositivo connesso"));   /* leaving says nothing new */
     wifi_forms();
+    names_forms();
     card(true);
     reset(0);
     s_steps = 0;
@@ -1124,7 +1164,7 @@ static void keep(void)
     ov_upload_start();
     run();
     all_off();
-    assert(f.ap && f.pages == 7);
+    assert(f.ap && f.pages == 8);
 
     for (int leaves = 0; leaves < 2; leaves++)      /* it does not let go, or the rider leaves first: the radio is not touched */
         for (int user = 0; user < 4; user++) {
@@ -1194,7 +1234,7 @@ static void keep(void)
             assert(user != 0 || f.utc == 1);
             assert(user != 1 || !ov_scan_failed());
             assert(user != 2 || (s_end == OV_MAPNET_DONE && f.fetched == 1));
-            assert(user != 3 || f.pages == 7);
+            assert(user != 3 || f.pages == 8);
         }
 }
 
@@ -1391,7 +1431,7 @@ static void keep_task(void)
     s_steps = 0;
     run();
     all_off();
-    assert(f.pages == 7);
+    assert(f.pages == 8);
     tick();
     s_steps = 0;
     f.step = NULL;

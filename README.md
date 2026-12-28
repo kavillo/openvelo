@@ -1,6 +1,34 @@
-# OpenVelo
+# OpenVelo (kavillo's fork)
 
-An independent, open-source firmware for the **GEOID CC700 Pro** bike computer.
+> **This is an unofficial, modified fork of [OpenVelo](https://github.com/FAKKIUZ/openvelo) by [FAKKIUZ](https://github.com/FAKKIUZ).**
+> It is a personal version and is not maintained or endorsed by the original project.
+> For the official firmware, its releases and its support, go to the [original repository](https://github.com/FAKKIUZ/openvelo).
+
+OpenVelo is an independent, open-source firmware for the **GEOID CC700 Pro** bike computer.
+
+## About this fork
+
+**Thank you** to FAKKIUZ, who created OpenVelo and shares it as free software, and to all its contributors. Nearly all of the code here is their work.
+Thanks also to Vitalii Tomin (HighwayStar) and the contributors of [c606-oss](https://github.com/HighwayStar/c606-oss), on which OpenVelo is built. If you find this firmware useful, please support the original projects.
+
+**What this fork changes.** The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, and include later changes of the original project:
+
+- **Sensors and activities**: a sensor can suggest an activity when the device is turned on, for example one for each bike. Two sensors of the same kind, such as the shifters of two bikes, can both be paired.
+- **Settings during a ride**: open the settings and change the data pages from the pause page, which also shows the name of the activity.
+- **Elevation field**: the elevation of the route, or of the ride so far. Tap it to see all of it, 1 km or 150 m.
+- **Turns**: each activity can switch off the turn cards and the zoom at turns.
+- **Map**: tap it to see the whole route; zoom out to 5 km on the scale bar.
+
+See the [user guide](docs/guide/user-guide.md) for details, and the [full list of changes](https://github.com/FAKKIUZ/openvelo/compare/main...kavillo:openvelo:my-changes).
+
+**Before you use it**
+
+- Most of these changes have been tested mainly in the simulator, and on one device only.
+- This fork has no releases of its own. The [install guide](docs/guide/install.md) downloads the original firmware; to use this version, [build it yourself](#build-and-test-host).
+- **The update function on the device installs the original OpenVelo releases.** An update from there removes the changes of this fork.
+- Please do not report problems of this fork to the original project, unless they also happen with the original firmware.
+
+The rest of this page comes from the original project, with small changes where this fork differs.
 
 > **Status: early release (0.4.x).** OpenVelo runs on a real CC700 Pro, but it is young software: expect rough edges.
 > Installing it replaces the application slot of your device. **Make a verified backup first** ([guide](docs/guide/backup.md)) and know how to [go back](docs/guide/restore.md).
@@ -23,7 +51,7 @@ An independent, open-source firmware for the **GEOID CC700 Pro** bike computer.
 - **Recording** to standard FIT files, ride history with a map, statistics and laps, bikes, activities, ANT+ sensors, heart-rate and power zones.
 - **Phone notifications** over Bluetooth: iPhone without any app, Android with the companion app [OpenVelo Notify](android/README.md) (APK in the [Releases](https://github.com/FAKKIUZ/openvelo/releases)).
 - **Phone transfer** over Wi-Fi (routes in, rides out), day and night themes, Italian, English, Spanish, French, German, Czech and Russian.
-- **Updates from the device**: signed releases from this repository, checked and installed only when you ask.
+- **Updates from the device**: signed releases from the [original repository](https://github.com/FAKKIUZ/openvelo/releases), not from this fork, checked and installed only when you ask.
 - **Your data stays yours**: OpenVelo writes only inside the `openvelo/` folder on the device's eMMC, and the original firmware can be put back.
 
 ## Guides
@@ -46,6 +74,8 @@ a verified restore procedure and the owner's explicit authorisation.
 See [docs/architecture/device-safety-and-recovery.md](docs/architecture/device-safety-and-recovery.md).
 
 ## Relationship to other projects
+
+This repository is a fork of [FAKKIUZ/openvelo](https://github.com/FAKKIUZ/openvelo) (GPL-3.0-or-later); see [About this fork](#about-this-fork).
 
 The application base and the hardware layer (display, touch, nRF link, GNSS, storage, ANT+, FIT, Mapsforge reader) build on the reverse-engineering work in
 [HighwayStar/c606-oss](https://github.com/HighwayStar/c606-oss) (GPL-3.0-or-later). Please credit and support it.
@@ -104,8 +134,10 @@ The interface simulator (`sim/app/run.sh`, http://127.0.0.1:8701/) also needs ma
 
 ## Reporting problems
 
-Open an issue on GitHub for bugs and questions. Say which firmware version you run, what you did, and what you expected. **Never post a device backup, a vendor firmware image or personal ride data.** Security problems: see [SECURITY.md](SECURITY.md).
+If the problem also happens with the original firmware, open an issue in the [original repository](https://github.com/FAKKIUZ/openvelo/issues). Say which firmware version you run, what you did, and what you expected. **Never post a device backup, a vendor firmware image or personal ride data.** Security problems of the original firmware: use "Report a vulnerability" on the Security tab of the original repository; see [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+GPL-3.0-or-later, the same licence as the original project. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+OpenVelo is Copyright (C) 2026 the openvelo contributors. The changes in this fork are Copyright (C) 2026 kavillo, under the same licence. All original copyright notices are kept.

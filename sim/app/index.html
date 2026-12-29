@@ -2,38 +2,110 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CC700 Pro - simulatore</title>
 <style>
-  body { margin: 0; padding: 16px; background: #1c1f24; color: #e8e8e8; font: 15px system-ui, sans-serif;
-         display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
-  canvas { width: 480px; height: 640px; border: 14px solid #000; border-radius: 22px; touch-action: none; cursor: pointer; }
-  aside { max-width: 280px; }
-  button { font: inherit; padding: 10px 14px; margin: 0 6px 8px 0; }
-  .warn { color: #ffb74d; }
+  :root { color-scheme: dark; --bg: #15181d; --card: #1f242b; --line: #333b46; --btn: #2b323c; --over: #38414e; --text: #e9ecf0;
+          --soft: #a3adba; --blue: #1a5fdb; --amber: #ffb74d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; }
+  header { max-width: 1500px; margin: 0 auto 18px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  p { margin: 0; }
+  .soft { color: var(--soft); font-size: 13px; }
+  .warn { color: var(--amber); }
+  main { max-width: 1500px; margin: 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: start; }
+
+  /* the device: its keys are where they are on the real one, and it stays in sight while the controls scroll */
+  .device { --h: min(640px, max(400px, 100vh - 290px)); width: calc(var(--h) * .75 + 28px); position: sticky; top: 16px; display: grid; gap: 10px; }
+  canvas { box-sizing: content-box; height: var(--h); width: calc(var(--h) * .75); border: 14px solid #000; border-radius: 24px;
+           touch-action: none; cursor: pointer; display: block; }
+  .keys { display: flex; justify-content: space-between; gap: 10px; }
+  .keys button { min-width: 38%; }
+  .keys.top { justify-content: center; }
+  .device .soft { text-align: center; }
+
+  .cards { columns: 330px; column-gap: 16px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 0 0 16px; break-inside: avoid; }
+  section > .soft { margin: -6px 0 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+  .row + .row, .grid + .row, .row + .grid, .seg + .grid { margin-top: 10px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .wide { grid-column: 1 / -1; }
+
+  button { font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line); border-radius: 9px; padding: 8px 14px;
+           min-height: 40px; cursor: pointer; }
+  button:hover { background: var(--over); }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  button.held { background: var(--amber); color: #15181d; }
+  .seg { display: flex; }                              /* one of these at a time: the last one chosen is blue */
+  .seg button { flex: 1; border-radius: 0; margin-left: -1px; white-space: nowrap; }
+  .seg button:first-child { border-radius: 9px 0 0 9px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 9px 9px 0; }
+  .seg button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .row .seg button { min-width: 74px; }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .device { position: static; margin: 0 auto; max-width: 100%; --h: min(640px, 120vw - 90px); }
+  }
 </style>
 </head>
 <body>
-<canvas id="lcd" width="240" height="320" aria-label="Schermo simulato"></canvas>
-<aside>
-  <h1 style="font-size:18px">Simulatore CC700 Pro</h1>
-  <p class="warn">Posizione e dati sono finti. Velocità, GPS vero, Wi-Fi e batteria si provano solo sul GEOID.</p>
-  <p>Tasti (tieni premuto per la pressione lunga):<br>
-    <button data-key="0">Tasto 1</button><button data-key="1">Tasto 2</button><button data-key="2">Tasto 3 (corsa)</button></p>
-  <p>Bici:<br><button data-cmd="v,0">Ferma</button><button data-cmd="v,18">18 km/h</button><button data-cmd="v,60">60 km/h</button>
-    <button data-cmd="r">Riparti dall'inizio</button></p>
-  <p>Sensori finti, da aggiungere in Sensori &gt; Aggiungi sensore:<br>
-    Cambio 1x12 (812): <button data-cmd="x,812,1">Acceso</button><button data-cmd="x,812,0">Spento</button><br>
-    Marcia: <button data-cmd="e,-1">&minus;</button><button data-cmd="e,1">+</button><br>
-    Fascia cardio (870): <button data-cmd="x,870,1">Accesa</button><button data-cmd="x,870,0">Spenta</button><br>
-    Radar (440): <button data-cmd="x,440,1">Acceso</button><button data-cmd="x,440,0">Spento</button><button data-cmd="y,4">Guasto s&igrave;/no</button></p>
-  <p>Auto dietro, viste dal radar durante la corsa (fino a 8):<br>
-    <button data-cmd="y,1">Auto lenta</button><button data-cmd="y,2">Auto veloce</button><button data-cmd="y,3">Gruppo di 3 auto</button><button data-cmd="y,0">Togli tutte</button></p>
-  <p>Dispositivo:<br><button data-cmd="q">Spegni e riaccendi</button></p>
-  <p>Notifica del telefono:<br><button data-cmd="n,0">Breve</button><button data-cmd="n,1">Lunga</button><button data-cmd="n,2">Solo titolo</button><button data-cmd="n,3">Russo</button><button data-cmd="n,4">Da Android</button><button data-cmd="n,5">Codice di abbinamento</button><button data-cmd="n,6">Domanda fine corsa</button></p>
-  <p>Tema:<br><button data-cmd="t,1">Giorno</button><button data-cmd="t,0">Notte</button></p>
-  <p>Sullo schermo: clic come un dito, trascina per scorrere.</p>
+<header>
+  <h1>Simulatore CC700 Pro</h1>
+  <p class="warn">Posizione e dati sono finti. Velocit&agrave;, GPS vero, Wi-Fi e batteria si provano solo sul GEOID.</p>
   <p id="error" class="warn" role="alert"></p>
-</aside>
+</header>
+<main>
+<div class="device">
+  <div class="keys top"><button data-key="0">Accensione</button></div>
+  <canvas id="lcd" width="240" height="320" aria-label="Schermo simulato"></canvas>
+  <div class="keys"><button data-key="1">Sinistro</button><button data-key="2">Destro (corsa)</button></div>
+  <p class="soft">Sullo schermo: clic come un dito, trascina per scorrere.<br>Tasti: tieni premuto per la pressione lunga (diventa giallo).</p>
+</div>
+<div class="cards">
+  <section>
+    <h2>Bici</h2>
+    <div class="seg"><button data-cmd="v,0">Ferma</button><button data-cmd="v,18">18 km/h</button><button data-cmd="v,60">60 km/h</button></div>
+    <div class="grid"><button class="wide" data-cmd="r">Riparti dall'inizio</button></div>
+  </section>
+  <section>
+    <h2>Sensori finti</h2>
+    <p class="soft">Da aggiungere in Sensori &gt; Aggiungi sensore.</p>
+    <div class="row"><span>Cambio 1x12 <span class="soft">812</span></span><div class="seg"><button data-cmd="x,812,1">Acceso</button><button data-cmd="x,812,0">Spento</button></div></div>
+    <div class="row"><span>Fascia cardio <span class="soft">870</span></span><div class="seg"><button data-cmd="x,870,1">Accesa</button><button data-cmd="x,870,0">Spenta</button></div></div>
+    <div class="row"><span>Radar <span class="soft">440</span></span><div class="seg"><button data-cmd="x,440,1">Acceso</button><button data-cmd="x,440,0">Spento</button></div></div>
+    <div class="grid"><button data-cmd="e,-1">Marcia &minus;</button><button data-cmd="e,1">Marcia +</button></div>
+  </section>
+  <section>
+    <h2>Auto dietro</h2>
+    <p class="soft">Viste dal radar durante la corsa, fino a 8.</p>
+    <div class="grid">
+      <button data-cmd="y,1">Auto lenta</button><button data-cmd="y,2">Auto veloce</button>
+      <button data-cmd="y,3">Gruppo di 3 auto</button><button data-cmd="y,0">Togli tutte</button>
+      <button class="wide" data-cmd="y,4">Guasto del radar s&igrave;/no</button>
+    </div>
+  </section>
+  <section>
+    <h2>Notifica del telefono</h2>
+    <div class="grid">
+      <button data-cmd="n,0">Breve</button><button data-cmd="n,1">Lunga</button>
+      <button data-cmd="n,2">Solo titolo</button><button data-cmd="n,3">Russo</button>
+      <button class="wide" data-cmd="n,4">Da Android</button>
+      <button class="wide" data-cmd="n,5">Codice di abbinamento</button>
+      <button class="wide" data-cmd="n,6">Domanda fine corsa</button>
+    </div>
+  </section>
+  <section>
+    <h2>Dispositivo</h2>
+    <div class="row"><span>Tema</span><div class="seg"><button data-cmd="t,1">Giorno</button><button data-cmd="t,0">Notte</button></div></div>
+    <div class="grid"><button class="wide" data-cmd="q">Spegni e riaccendi</button></div>
+  </section>
+</div>
+</main>
 <script>
 "use strict";
 const canvas = document.getElementById("lcd");
@@ -49,14 +121,22 @@ function point(e, pressed) {
 }
 canvas.addEventListener("pointerdown", e => { down = true; canvas.setPointerCapture(e.pointerId); point(e, true); });
 canvas.addEventListener("pointermove", e => { if (down && queue.length < 4) point(e, true); });
-canvas.addEventListener("pointerup", e => { down = false; point(e, false); });
+for (const end of ["pointerup", "pointercancel"])
+  canvas.addEventListener(end, e => { if (down) { down = false; point(e, false); } });
 
 for (const button of document.querySelectorAll("[data-cmd]"))
-  button.onclick = () => { const [name, ...a] = button.dataset.cmd.split(","); queue.push([name, ...a.map(Number)]); };
+  button.onclick = () => {
+    const [name, ...a] = button.dataset.cmd.split(",");
+    queue.push([name, ...a.map(Number)]);
+    if (button.parentElement.className === "seg")
+      for (const b of button.parentElement.children) b.setAttribute("aria-pressed", b === button);
+  };
 for (const button of document.querySelectorAll("[data-key]")) {
-  let since = 0;
-  button.onpointerdown = () => { since = performance.now(); };
-  button.onclick = () => queue.push(["k", Number(button.dataset.key), performance.now() - since > 700 ? 1 : 0]);
+  let since = 0, timer = 0;
+  const release = () => { clearTimeout(timer); button.classList.remove("held"); };
+  button.onpointerdown = () => { since = performance.now(); timer = setTimeout(() => button.classList.add("held"), 700); };
+  button.onpointerup = button.onpointerleave = button.onpointercancel = release;
+  button.onclick = e => queue.push(["k", Number(button.dataset.key), e.detail && performance.now() - since > 700 ? 1 : 0]);   // detail 0: from the keyboard
 }
 
 async function loop() {

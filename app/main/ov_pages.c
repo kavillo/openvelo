@@ -40,6 +40,7 @@
 #include "ov_calib.h"
 #include "wifi_aid.h"
 #include "ride.h"
+#include "ov_power.h"
 #include "ov_profile.h"
 #include "ov_actpages.h"
 #include "ov_climbpage.h"
@@ -3115,6 +3116,7 @@ static void bike_edit_build(lv_obj_t *root, int idx)
 
 /* ---- activity page ------------------------------------------------------------------- */
 
+static bool s_act_check;   /* the page was opened from Home: are the sensors that answer those of this activity? */
 static lv_obj_t *s_act_sens, *s_act_sens_sub, *s_act_gps, *s_act_route_sub;
 
 /* "name · length" of the route in use, or the empty answer */
@@ -3349,10 +3351,14 @@ void ov_pages_ask_remove_route(void)
     confirm("Rimuovere il percorso?", "Il percorso viene rimosso. La registrazione continua.", "Rimuovi", true, route_off_ok, 0);
 }
 
+static void act_check(void);
+static void act_check_async(void *u) { (void)u; act_check(); }
 void ov_pages_open_activity_fresh(int p)
 {
     ov_pages_forget_route();
     ov_pages_open_activity(p);
+    s_act_check = true;
+    lv_async_call(act_check_async, NULL);
 }
 
 /* ---- pause page ---------------------------------------------------------------------- */
@@ -5563,6 +5569,10 @@ static void found_ok(int act)
     ov_profile_select(act);
     ov_sensrun_chose(act);
     ov_home_refresh();
+    if (s_depth == 1 && s_st[0].build == activity_build) {   /* asked over its page: that of the new one, the route stays */
+        s_st[0].arg = act;
+        rebuild_top();
+    }
 }
 
 static void found_pick_async(void *u) { dlg_close_async(NULL); found_ok((int)(intptr_t)u); }
@@ -5584,13 +5594,8 @@ static void found_choose(const uint8_t *acts, int n)
     lv_obj_move_to_index(box, lv_obj_get_index(cancel));
 }
 
-static void found_cb(lv_timer_t *t)
+static void found_ask(const uint8_t *acts, int n)
 {
-    (void)t;
-    uint8_t acts[OV_FIND_MAX];
-    if (s_dlg || !ui_home_free()) return;
-    int n = ov_sensrun_take(acts);
-    if (!n) return;
     if (n == 1) {
         char title[64];
         snprintf(title, sizeof title, ov_tr("Passare a %s?"), ov_tr(ov_profile(acts[0])->name));
@@ -5598,6 +5603,33 @@ static void found_cb(lv_timer_t *t)
     } else {
         found_choose(acts, n);
     }
+}
+
+/* The activity was opened from Home. Asked once, as soon as a sensor of another activity answers and none of this one; a sensor
+ * may wake up later, so it goes on while the page is open. */
+static void act_check(void)
+{
+    if (!s_depth || ride_mode() != RIDE_IDLE) s_act_check = false;
+    if (!s_act_check || s_dlg || s_depth != 1 || s_st[0].build != activity_build || ov_power_asleep()) return;
+    uint8_t acts[OV_FIND_MAX];
+    bool own;
+    int n = ov_sensrun_now(acts, &own);
+    if (own) s_act_check = false;
+    if (!n) return;
+    s_act_check = false;
+    ov_sensrun_asked();
+    found_ask(acts, n);
+}
+
+static void found_cb(lv_timer_t *t)
+{
+    (void)t;
+    act_check();
+    uint8_t acts[OV_FIND_MAX];
+    if (s_dlg || !ui_home_free()) return;
+    int n = ov_sensrun_take(acts);
+    if (!n) return;
+    found_ask(acts, n);
     s_dlg_news = true;
 }
 

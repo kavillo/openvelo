@@ -160,6 +160,68 @@ def search(s):                                         # the shifter and the str
     s.until("Gravel on Home", lambda r: not dimmed(r) and orange(r))
 
 
+def tapped(s, act, *who):                              # the wait at power-on is off; the activity in use, Road, is tapped on Home
+    s.pair(*act)
+    s.tap(120, 221)
+    s.tap(120, 97)
+    s.on(*who)
+    s.quiet("no wait at power-on", 14)
+    s.tap(120, 160)
+
+
+def page_of(raw, gravel):                              # its page: the band of the title has its colour
+    r, _, b = g.px(raw, 120, 32)
+    return not dimmed(raw) and (r > b) == gravel and g.px(raw, 4, 100)[1] > 50
+
+
+def tap_other(s):                                      # Gravel's shifter is on: asked at the tap; "Switch" shows the page of Gravel
+    tapped(s, (2, 3), A)
+    s.until("the offer at the tap", dimmed, 30)
+    s.wait(3)
+    shot(s, "b1 tap")
+    s.press(120, 180)
+    s.until("the page of Gravel", lambda r: page_of(r, True))
+    s.wait(5)
+    shot(s, "b2 switched")
+    s.quiet("a second time", 4)
+    s.cmd(v.LEFT)
+    s.until("Gravel on Home", orange)
+
+
+def tap_cancel(s):                                     # Cancel: the page of Road stays, and it asks at the next tap only
+    tapped(s, (2, 3), A)
+    s.until("the offer at the tap", dimmed, 30)
+    s.press(120, 228)
+    s.until("the page of Road", lambda r: page_of(r, False))
+    s.quiet("again on the same page", 4)
+    s.cmd(v.LEFT)
+    s.wait(5)
+    s.quiet("on Home", 3)
+    s.tap(120, 160)
+    s.until("the offer at the next tap", dimmed, 30)
+
+
+def tap_own(s):                                        # Road's own shifter
+    tapped(s, (1, 3), A)
+    s.quiet("its own sensor", 6)
+    assert page_of(s.step(), False), "the page of Road is not there"
+
+
+def tap_late(s):                                       # the shifter wakes up while the page is open
+    tapped(s, (2, 3))
+    s.quiet("no sensor yet", 4)
+    s.cmd(awake(A))
+    s.until("the offer when it wakes up", dimmed, 250)
+
+
+def tap_ride(s):                                       # the right key with the question open: the ride starts, the question goes
+    tapped(s, (2, 3), A)
+    s.until("the offer at the tap", dimmed, 30)
+    s.cmd(v.RIDE)
+    s.until("the ride", lambda r: not dimmed(r) and any(g.px(r, x, 14)[0] > 20 and g.px(r, x, 14)[1] < 25 for x in range(44, 66)), 30)
+    s.quiet("in the ride", 4)
+
+
 def run(case, bad):
     s = Sim()
     try:
@@ -174,5 +236,5 @@ def run(case, bad):
 
 if __name__ == "__main__":
     bad = []
-    g.together(run, [(c,) for c in (one, other, both, in_use, ride, off, search)], bad)
+    g.together(run, [(c,) for c in (one, other, both, in_use, ride, off, search, tap_other, tap_cancel, tap_own, tap_late, tap_ride)], bad)
     sys.exit("\n".join(bad) if bad else 0)

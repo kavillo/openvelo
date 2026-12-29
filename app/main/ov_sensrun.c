@@ -216,6 +216,29 @@ int ov_sensrun_take(uint8_t acts[OV_FIND_MAX])
     return n == 1 && acts[0] == ov_profile_current() ? 0 : n;
 }
 
+int ov_sensrun_now(uint8_t acts[OV_FIND_MAX], bool *own)
+{
+    ov_find_sensor_t s[CFG_MAX_SENSORS];
+    int n = sensors(s), k = 0;
+    uint32_t set = 0;
+    for (int i = 0; i < n; i++) {
+        const ant_channel_t *c = channel(s[i].type);
+        if (s[i].act < 0 || !c || !ant_live(s[i].type, s[i].type)) continue;
+        if (same_kind(s, n, s[i].type) > 1 && c->dev_num != s[i].num) continue;   /* the other bike's has the channel */
+        set |= 1u << s[i].act;
+    }
+    *own = set >> ov_profile_current() & 1;
+    for (int a = 0; a < OV_PROFILES_MAX && !*own; a++) if (set >> a & 1) acts[k++] = (uint8_t)a;
+    return k;
+}
+
+void ov_sensrun_asked(void)
+{
+    if (s_step != WAITING && s_step != OFFER) return;
+    s_step = DONE;
+    ov_find_close();
+}
+
 void ov_sensrun_chose(int act)
 {
     ov_find_sensor_t s[CFG_MAX_SENSORS];

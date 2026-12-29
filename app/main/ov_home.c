@@ -101,15 +101,6 @@ static lv_color_t home_bg(lv_color_t *fg)
     return lv_color_hex(c);
 }
 
-/* The shading of Home, lighter on the left, its colour from 70 % on. The page and the bar are as wide: no edge between them. */
-static void home_shade(lv_obj_t *o, lv_color_t c)
-{
-    lv_obj_set_style_bg_color(o, lv_color_mix(lv_color_white(), c, 56), 0);
-    lv_obj_set_style_bg_grad_color(o, c, 0);
-    lv_obj_set_style_bg_grad_stop(o, 178, 0);
-    lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_HOR, 0);
-}
-
 /* The status bar takes the colour of the activity on Home only: every other page has the colours of the theme. */
 static bool bar_tinted(void) { return s_on_home && !ov_pages_active() && !ui_summary_active(); }
 
@@ -198,11 +189,8 @@ static void bar_colors(void)
     if (!s_bar) return;
     const bar_look_t c = bar_look();
     const bool tinted = bar_tinted();   /* green, amber and red cannot be told apart on every colour: there the icons are full or faded */
-    if (tinted) home_shade(s_bar, c.bg);
-    else {
-        lv_obj_remove_local_style_prop(s_bar, LV_STYLE_BG_COLOR, 0);
-        lv_obj_remove_local_style_prop(s_bar, LV_STYLE_BG_GRAD_DIR, 0);
-    }
+    if (tinted) lv_obj_set_style_bg_color(s_bar, c.bg, 0);
+    else lv_obj_remove_local_style_prop(s_bar, LV_STYLE_BG_COLOR, 0);
     bar_text(s_time, tinted, c.fg);
     bar_text(s_sens_n, tinted, c.fg);
     bar_text(s_bat_pct, tinted, c.fg);
@@ -462,7 +450,7 @@ static void hero_refresh(void)
     const ov_profile_t *a = ov_profile(ov_profile_current());
     lv_color_t fg, bg = home_bg(&fg);
     const bool dark = lv_color_eq(fg, lv_color_white()) == false;   /* dark text: a light colour */
-    home_shade(s_page, bg);
+    lv_obj_set_style_bg_color(s_page, bg, 0);
     lv_obj_t *const txt[] = { s_greet, s_km, s_km_u, s_min, s_min_u, s_name, s_bike };
     for (size_t i = 0; i < sizeof txt / sizeof txt[0]; i++) lv_obj_set_style_text_color(txt[i], fg, 0);
     lv_image_set_src(s_big, k_icon_big[a->icon < OV_TYPES ? a->icon : 0]);

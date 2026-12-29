@@ -556,6 +556,12 @@ static void back_tap_cb(lv_event_t *e)
     lv_obj_add_flag(s_back.box, LV_OBJ_FLAG_HIDDEN);
 }
 
+bool ov_nav_cards(void)
+{
+    const ov_profile_t *act = ov_profile(ov_profile_current());
+    return ov_nav_mode() != OV_NAV_OFF && !(act && act->no_turn_card);
+}
+
 /* "Torna alla traccia" (canvas FuoriPercorso): takes the place of the turn card while off the route. */
 
 static bool back_card(void)
@@ -575,6 +581,10 @@ static bool back_card(void)
         s_back_dismissed = false;   /* the way back is gone: the next one shows again */
         if (s_back.box) lv_obj_add_flag(s_back.box, LV_OBJ_FLAG_HIDDEN);
         return false;
+    }
+    if (!ov_nav_cards()) {   /* switched off: the line on the map stays, and the strip "Fuori percorso" (ui.c) takes the place of the card */
+        if (s_back.box) lv_obj_add_flag(s_back.box, LV_OBJ_FLAG_HIDDEN);
+        return true;
     }
     if (!s_back.box) {
         card_make(&s_back, lv_layer_top());
@@ -664,7 +674,7 @@ static void ui_cb(lv_timer_t *t)
     nav_t n = s_nav;
     portEXIT_CRITICAL(&s_mux);
     bool ahead = n.state == OV_NAV_TURN && ov_nav_mode() != OV_NAV_OFF;   /* directions off: only the cell shows the turn */
-    const ov_profile_t *act = ov_profile(ov_profile_current());   /* may do without the card, the zoom; the tone and the way back stay */
+    const ov_profile_t *act = ov_profile(ov_profile_current());   /* may do without the cards (ov_nav_cards), the zoom; the tone stays */
     uint32_t now = lv_tick_get();
     bool close = ahead && n.dist_m <= SHOW_M && ride_mode() != RIDE_IDLE;   /* only during a ride */
     mapview_turn_zoom(ahead && n.dist_m <= ZOOM_M && !(act && act->no_turn_zoom));
@@ -677,8 +687,8 @@ static void ui_cb(lv_timer_t *t)
     bool show = !back && close && (!away || ann.near || (int32_t)(brief_until - now) > 0);
     bool dismissed = ov_dismiss_step(&s_turn_dismiss, ahead && ride_mode() != RIDE_IDLE, n.at_m, n.dist_m, SHOW_M + 30.0f,
                                      ann.stay ? SHOW_M : NEAR_M);   /* announced once: closed, it does not come back at 50 m */
-    show = show && !dismissed && !(act && act->no_turn_card) && !ui_turn_cell_visible();   /* the page has the turn in a cell of its own */
-    mapview_compass_low(show || (back && !s_back_dismissed));
+    show = show && !dismissed && ov_nav_cards() && !ui_turn_cell_visible();   /* the page has the turn in a cell of its own */
+    mapview_compass_low(show || (back && !s_back_dismissed && ov_nav_cards()));
     if (!show) {
         if (s_box) lv_obj_add_flag(s_box, LV_OBJ_FLAG_HIDDEN);
         return;

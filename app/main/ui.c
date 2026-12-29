@@ -1205,7 +1205,7 @@ static void strips_tick_cb(lv_timer_t *t)
     int off_n = snprintf(off_msg, sizeof off_msg, ov_tr("A %s dal percorso"), far);
     const char *why = ov_back_fail_text(ov_back_fail());   /* second line: why there is no way back */
     if (why[0] && off_n > 0 && (size_t)off_n < sizeof off_msg) snprintf(off_msg + off_n, sizeof off_msg - (size_t)off_n, "\n%s", ov_tr(why));
-    strip_set(STRIP_OFFROUTE, ov_back_enabled() && off_s >= OV_BACK_OFF_STRIP_S && !ov_back_active(),   /* only when there is no way back to show */ SC_WARN, "Fuori percorso", off_msg);
+    strip_set(STRIP_OFFROUTE, ov_back_enabled() && off_s >= OV_BACK_OFF_STRIP_S && !(ov_back_active() && ov_nav_cards()),   /* only when no card shows the way back */ SC_WARN, "Fuori percorso", off_msg);
     /* a pause does not end it, or every stop would bring back the tone and a strip closed with a tap */
     strip_set(STRIP_BACKWARDS, route_backwards() && (riding || (s_mode == RIDE_PAUSED && s_strip[STRIP_BACKWARDS].on)), SC_WARN, "Percorso in senso contrario", "Niente svolte e salite");
     static uint32_t arrived_seen;

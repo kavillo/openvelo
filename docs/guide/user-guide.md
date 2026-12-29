@@ -26,7 +26,7 @@ The Home screen has the colour of the current activity and shows its icon, its n
 
 ![Home](images/home.png) An **activity** (road, gravel, MTB, trekking, or your own, up to 8) has its own data pages, its own name written into the ride file and its own bike. A tap on the activity opens it. A long press opens the list of the activities: tap one to use it. A swipe does not change the activity.
 
-**Turn cards** (Settings > Activities > the activity) *(tried in the simulator only)*: switch it off and the card of the next turn does not open in rides with that activity. The tone at the turns stays (Settings > Map > Beep), and so do the next turn cell and the yellow rejoin card. You can also change it from the settings of the pause page during a ride. To have no turn cards in any activity, use Settings > Map > Directions.
+**Turn cards** (Settings > Activities > the activity) *(tried in the simulator only)*: switch it off and no direction card opens in rides with that activity: neither the one of the next turn nor the yellow rejoin card. Off the route the way back is still drawn on the map, and the warning "Off route" shows instead of the yellow card. The tone at the turns stays (Settings > Map > Beep), and so does the next turn cell. You can also change it from the settings of the pause page during a ride. To have none of these cards in any activity, use Settings > Map > Directions.
 
 **Zoom at turns** (same place) *(tried in the simulator only)*: the map zooms in to the 50 m scale 100 m before a turn, and goes back after it. Switch it off and the scale stays as it is.
 

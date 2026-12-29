@@ -1,11 +1,13 @@
 /* Turn directions along the loaded route. SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 
+#include <stdbool.h>
 typedef enum { OV_NAV_OFF, OV_NAV_ARROW, OV_NAV_STREET } ov_nav_mode_t;
 
 void ov_nav_start(void);                    /* under the LVGL lock */
 ov_nav_mode_t ov_nav_mode(void);
 void ov_nav_set_mode(ov_nav_mode_t mode);
+bool ov_nav_cards(void);                    /* cards may open: not with the directions off, nor the turn cards off in the activity in use */
 
 #include "lvgl.h"
 #include "ov_turns.h"

@@ -193,7 +193,7 @@ def resume_touch(s, settings=False):
     paused(s, settings)
     shot(s, "6 moving")
     s.tap(120, 170)                                    # Resume
-    s.until("the red dot of a ride that goes on", lambda r: g.px(r, 55, 14)[0] > 20 and g.px(r, 55, 14)[1] < 25)
+    s.until("the red dot of a ride that goes on", lambda r: any(g.px(r, x, 14)[0] > 20 and g.px(r, x, 14)[1] < 25 for x in range(44, 66)))   # beside the clock, whose width changes
     want(s, "gravel")
 
 

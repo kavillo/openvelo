@@ -72,7 +72,7 @@ class Sim(p.Sim):
         self.tap(120, 235)
 
     def prepare(self):                                 # from the top of Settings; leaves the result on the screen
-        for _ in range(2):
+        for _ in range(4):                             # to the very end, where the row is always in the same place
             self.drag(120, 280, 120, 60)
         self.tap(120, 300)                             # System
         self.tap(120, 99)                              # Prepare the storage

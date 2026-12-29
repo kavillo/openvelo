@@ -26,10 +26,12 @@ def shot(s, name):                                     # OV_SHOTS=dir: the scree
         g.png(s.step(), os.path.join(os.environ["OV_SHOTS"], name + ".png"))
 
 
-def dimmed(raw): return g.px(raw, 4, 300)[0] < 20      # a window is open
+def dimmed(raw):                                       # a window is open, over a light page or over Home in any colour
+    r, gr, b = g.px(raw, 4, 300)
+    return r < 20 and b < 22 and not (gr > 25 and r < 8)
 
 
-def orange(raw):                                       # the card on Home is the one of Gravel; Road is blue
+def orange(raw):                                       # Home has the colour of Gravel; Road is blue
     r, _, b = g.px(raw, 40, 192)
     return r > b
 
@@ -44,7 +46,7 @@ class Sim(v.Sim):
         self.home()
         self.cmd(awake(A, False))
         self.cmd(awake(B, False))
-        self.tap(120, 247)                             # Sensors
+        self.tap(g.SENSORS, g.HOME_Y)                 # Sensors
         self.wait(10)                                  # the first row shows for a moment that it can be swiped
         shot(self, "1 sensors")
         for y, row in ((100, a), (160, b)):
@@ -101,7 +103,7 @@ def both(s):                                           # both bikes there: which
     shot(s, "7 both found")
     s.press(120, 155)                                  # the first button: Gravel
     s.until("Gravel on Home", lambda r: not dimmed(r) and orange(r))
-    s.tap(120, 247)
+    s.tap(g.SENSORS, g.HOME_Y)
     shot(s, "8 after the choice")
 
 
@@ -131,7 +133,7 @@ def off(s):
 
 def search(s):                                         # the shifter and the strap that are always there, paired from the page
     s.home()
-    s.tap(120, 247)                                    # Sensors
+    s.tap(g.SENSORS, g.HOME_Y)                         # Sensors
     for y, name in ((173, "shifter"), (227, "strap")):
         s.tap(120, 283)                                # Add sensor
         s.tap(120, 97)                                 # every kind

@@ -39,6 +39,9 @@ def png(raw, path):
                 + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
 
 
+HOME_X = SENSORS, ROUTES, TRAINING, HISTORY, SETTINGS = 29, 74, 120, 166, 211   # the five icons at the bottom of Home
+HOME_Y = 288
+
 class Sim:
     def __init__(self, out, route=None, prepared=True):
         self.out = out
@@ -162,11 +165,10 @@ def main(out):
     s.tap(120, 282)                                    # Next: your data
     s.tap(120, 282)                                    # Next: Home
     s.shot("home")
-    s.drag(120, 280, 120, 60)                          # Home, bottom
-    s.tap(120, 205)                                    # History
+    s.tap(HISTORY, HOME_Y)                             # History
     s.shot("history")
     s.tap(20, 47)                                      # back
-    s.tap(120, 260)                                    # Settings
+    s.tap(SETTINGS, HOME_Y)                            # Settings
     s.shot("settings")
     s.drag(120, 230, 120, 130)                         # one short drag: the Map row is then at y=220
     s.tap(120, 220)                                    # Map

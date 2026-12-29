@@ -5,7 +5,8 @@
  *   sim_app CARD_DIR TRACK.txt      CARD_DIR stands for the eMMC, TRACK.txt ("lat lon" lines) is ridden
  * Commands on stdin:  p X Y DOWN (pointer) | k KEY HOW (key_cmd) | v KMH (0 = stand still) | t 0|1 (night / day)
  *                     h BPM W FTP (heart rate, power, 0 = no sensor; FTP of the profile)
- *                     x NUM 0|1 (sensor NUM asleep / awake; 812 is a 1x12 shifter, 870 a heart rate strap: always there, found by
+ *                     y 0|1|2|3|4 (cars for the radar: none | a slow one | a fast one | three together | the radar fails / works again)
+ *                     x NUM 0|1 (sensor NUM asleep / awake; 812 is a 1x12 shifter, 870 a heart rate strap, 440 a radar: always there, found by
  *                     a search; any other NUM is one more shifter, paired the first time) | e -1|1 (shift) | q (turn off and on)
  *                     s 0|1 (fake heart rate sensor off / on) | r (restart the track) | f (reply: 240*320*2 bytes of RGB565) */
 #include <dirent.h>
@@ -19,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "ov_beep.h"
+#include "ov_radar.h"
 #include "ov_notify.h"
 #include "ov_bt.h"
 #include "ov_conn.h"
@@ -177,14 +179,15 @@ const sdcard_info_t *sdcard_info(void)
     return &i;
 }
 
-/* A search finds a made-up power meter, which answers a calibration at once, a 1x12 shifter and a heart rate strap. */
+/* A search finds a made-up power meter, which answers a calibration at once, a 1x12 shifter, a heart rate strap and a radar. */
 static ant_scan_cb_t s_scan_cb_sim;
 #define SIM_SHIFTER 812
 #define SIM_HR      870
+#define SIM_RADAR   440
 #define SIM_GEARS   12
-#define SENSORS 6
+#define SENSORS 7
 static struct { uint8_t type; uint16_t num; bool awake; int gear; } s_sensor[SENSORS] = {
-    { ANT_DEV_SHIFTING, SIM_SHIFTER, true, 6 }, { ANT_DEV_HR, SIM_HR, true, 0 },   /* the others: command x */
+    { ANT_DEV_SHIFTING, SIM_SHIFTER, true, 6 }, { ANT_DEV_HR, SIM_HR, true, 0 }, { ANT_DEV_RADAR, SIM_RADAR, true, 0 },   /* the others: command x */
 };
 void ant_set_scan_cb(ant_scan_cb_t cb, void *ctx) { s_scan_cb_sim = cb; }
 esp_err_t ant_scan(uint16_t s)
@@ -206,23 +209,80 @@ esp_err_t ant_power_zero(void)
     ov_calib_page(ok);
     return ESP_OK;
 }
-/* one channel for each kind, as on the unit: [0] heart rate, [1] shifters. A search takes two seconds when the sensor is awake */
-static ant_channel_t s_ant[2] = { { .dev_type = ANT_DEV_HR, .state = ANT_ST_SEARCHING }, { .dev_type = ANT_DEV_SHIFTING } };
-static uint32_t s_ant_timeout[2];
+/* one channel for each kind, as on the unit: [0] heart rate, [1] shifters, [2] radar. A search takes two seconds when the sensor is awake */
+#define CHANNELS 3
+static ant_channel_t s_ant[CHANNELS] = { { .dev_type = ANT_DEV_HR, .state = ANT_ST_SEARCHING }, { .dev_type = ANT_DEV_SHIFTING }, { .dev_type = ANT_DEV_RADAR } };
+static uint32_t s_ant_timeout[CHANNELS];
 static int s_ant_n = 1, s_hr_bpm;
 static esp_err_t sensor_search(uint8_t t, uint16_t n, uint8_t tr, uint8_t timeout_s, bool one_of)
 {
-    if (t != ANT_DEV_SHIFTING && t != ANT_DEV_HR) return ESP_OK;
-    int k = t == ANT_DEV_SHIFTING;
-    if (k && s_ant[k].dev_num != n) shifting_reset();   /* as ant.c */
+    int k = t == ANT_DEV_HR ? 0 : t == ANT_DEV_SHIFTING ? 1 : t == ANT_DEV_RADAR ? 2 : -1;
+    if (k < 0) return ESP_OK;
+    if (k == 2 && s_ant[k].dev_num != n) ov_radar_reset();
+    if (k == 1 && s_ant[k].dev_num != n) shifting_reset();   /* as ant.c */
     s_ant[k] = (ant_channel_t){ .dev_type = t, .dev_num = n, .trans_type = tr, .state = ANT_ST_SEARCHING, .one_of = one_of, .since_ms = now_ms() };
-    if (k) s_ant_n = 2;
+    if (s_ant_n <= k) s_ant_n = k + 1;
     s_ant_timeout[k] = timeout_s * 1000u;
     fprintf(stderr, "sensor %u: search %u s\n", n, timeout_s);
     return ESP_OK;
 }
+/* The cars are on the road whether the radar is awake or not. Each comes near at its own speed, passes and is gone. */
+static struct { double m, ms; bool fast; } s_car[OV_RADAR_CARS];
+static int s_cars;
+static bool s_radar_fault;
+static void car_add(double m, double kmh, bool fast)
+{
+    if (s_cars == OV_RADAR_CARS) return;
+    s_car[s_cars].m = m;
+    s_car[s_cars].ms = kmh / 3.6;                /* faster than the bike by this much */
+    s_car[s_cars++].fast = fast;
+}
+static void cars_cmd(int what)                   /* command y */
+{
+    if (what == 0) s_cars = 0;
+    else if (what == 1) car_add(140, 25, false);
+    else if (what == 2) car_add(140, 70, true);
+    else if (what == 3) for (int i = 0; i < 3; i++) car_add(110 + 22 * i, 35, false);
+    else if (what == 4) s_radar_fault = !s_radar_fault;
+}
+/* the pages of the ANT+ profile, eight a second, read by the code of the device (ov_radar.c) */
+static void radar_step(uint32_t now)
+{
+    static uint32_t last;
+    static bool b_turn;
+    if (!last) last = now;
+    if (now - last < 125) return;
+    double dt = (now - last) / 1000.0;
+    last = now;
+    for (int i = 0; i < s_cars; i++) {
+        s_car[i].m -= s_car[i].ms * dt;
+        if (s_car[i].m > 0) continue;
+        memmove(&s_car[i], &s_car[i + 1], (size_t)(--s_cars - i) * sizeof s_car[0]);
+        i--;
+    }
+    if (s_ant[2].state != ANT_ST_CONNECTED) return;
+    s_ant[2].pages++;
+    s_ant[2].last_rx_ms = now;
+    if (s_radar_fault) {
+        const uint8_t bad[8] = { 0x57, 0xFF, 0x4F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        ov_radar_page(bad, now);
+        return;
+    }
+    b_turn = s_cars > 4 && !b_turn;              /* the second page only with more than four */
+    uint8_t p[8] = { b_turn ? 0x31 : 0x30 };
+    uint32_t range = 0;
+    for (int i = 0; i < 4 && i + 4 * b_turn < s_cars; i++) {
+        int k = i + 4 * b_turn, m = (int)(s_car[k].m / 3.125), v = (int)(s_car[k].ms / 3.04 + 0.5);
+        p[1] |= (uint8_t)((s_car[k].fast ? 2 : 1) << 2 * i);
+        range |= (uint32_t)(m > 63 ? 63 : m) << 6 * i;
+        p[6 + i / 2] |= (uint8_t)((v > 15 ? 15 : v) << 4 * (i & 1));
+    }
+    p[3] = (uint8_t)range; p[4] = (uint8_t)(range >> 8); p[5] = (uint8_t)(range >> 16);
+    ov_radar_page(p, now);
+}
 static void sensor_page(int i)   /* what the sensor sends once a second */
 {
+    if (s_sensor[i].type == ANT_DEV_RADAR) return;   /* radar_step() */
     if (s_sensor[i].type == ANT_DEV_HR) {
         s_hr_bpm = 135 + (int)(15 * sin(now_ms() / 20000.0));
         stats_update(STAT_HR, s_hr_bpm);
@@ -272,12 +332,14 @@ static void sensor_awake(int num, bool awake)
     s_sensor[i].awake = awake;
     if (num == SIM_SHIFTER) setenv("OV_SIM_SHIFTER", awake ? "1" : "0", 1);
     if (num == SIM_HR) setenv("OV_SIM_HR", awake ? "1" : "0", 1);
+    if (num == SIM_RADAR) setenv("OV_SIM_RADAR", awake ? "1" : "0", 1);
 }
 static void sensors_init(void)
 {
-    const char *s = getenv("OV_SIM_SHIFTER"), *h = getenv("OV_SIM_HR");
+    const char *s = getenv("OV_SIM_SHIFTER"), *h = getenv("OV_SIM_HR"), *r = getenv("OV_SIM_RADAR");
     s_sensor[0].awake = !s || s[0] != '0';
     s_sensor[1].awake = !h || h[0] != '0';
+    s_sensor[2].awake = !r || r[0] != '0';
 }
 static void shift(int by)        /* command e: the shifter that is connected */
 {
@@ -294,11 +356,13 @@ esp_err_t ant_connect_one_of(uint8_t t, uint16_t n, uint8_t tr, uint8_t timeout_
 void ant_track(uint8_t t, uint16_t n, uint8_t tr) {}
 void ant_forget(uint8_t t)
 {
-    if (t == ANT_DEV_SHIFTING) s_ant_n = 1;
+    if (t == ANT_DEV_SHIFTING) s_ant[1] = (ant_channel_t){ .dev_type = ANT_DEV_SHIFTING };
+    if (t == ANT_DEV_RADAR) { s_ant[2] = (ant_channel_t){ .dev_type = ANT_DEV_RADAR }; ov_radar_reset(); }
+    while (s_ant_n > 1 && !s_ant[s_ant_n - 1].dev_num) s_ant_n--;
     if (t == ANT_DEV_HR) s_ant[0] = (ant_channel_t){ .dev_type = ANT_DEV_HR, .state = ANT_ST_SEARCHING };
 }
 static int s_hr_on;   /* command 's 1': a paired heart rate sensor is heard, 's 0': it goes silent */
-bool ant_live(uint8_t a, uint8_t b) { return a == ANT_DEV_POWER || (a == ANT_DEV_HR && (s_hr_on || sensor_on(0))) || (a == ANT_DEV_SHIFTING && sensor_on(1)); }
+bool ant_live(uint8_t a, uint8_t b) { return a == ANT_DEV_POWER || (a == ANT_DEV_HR && (s_hr_on || sensor_on(0))) || (a == ANT_DEV_SHIFTING && sensor_on(1)) || (a == ANT_DEV_RADAR && sensor_on(2)); }
 bool ant_nrf_live(uint8_t t) { return false; }
 void ant_get(ant_sensors_t *o) { memset(o, 0, sizeof *o); if (sensor_on(0)) o->hr_bpm = (uint8_t)s_hr_bpm; }
 void ant_set_wheel_mm(uint16_t mm) {}
@@ -575,6 +639,7 @@ static void command(char *line, lv_display_t *d)
     }
     else if (line[0] == 'x' && n == 2) sensor_awake(a, b != 0);
     else if (line[0] == 'e' && n == 1) shift(a);
+    else if (line[0] == 'y' && n == 1) cars_cmd(a);
     else if (line[0] == 'q') restart_sim();
     else if (line[0] == 'r') { s_seg = 0; s_in_seg = 0; route_load(getenv("OV_SIM_ROUTE") ? getenv("OV_SIM_ROUTE") : "demo.gpx", false); }
     else if (line[0] == 'f') {
@@ -659,6 +724,7 @@ int main(int argc, char **argv)
         static bool sensors_started;        /* as the main loop of main.c: 8 s after the start */
         if (!sensors_started && now > 8000) { sensors_started = true; ov_sensrun_start(); }
         if (now - last_tick >= 1000) { sensors_step(); ov_sensrun_tick(); ui_tick(now / 1000); health_tick(); ov_hist_tick(); last_tick = now; }
+        radar_step(now);
         lv_timer_handler();
         ui_unlock();
     }

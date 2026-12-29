@@ -25,7 +25,8 @@ def button(raw): return blue(raw, 20, 220, 262, 304) > 4000 and not qr(raw)
 def phone_icon(raw): return blue(raw, 35, 50, 270, 296) < 15 * 26                  # "Get from phone" starts there, "Apply" does not
 def listing(raw): return button(raw) and phone_icon(raw)
 def detail(raw): return button(raw) and not phone_icon(raw)
-def rows(raw): return sum(dark(raw, 20, 140, y, y + 16) > 40 for y in (108, 170, 232))
+def rows(raw, dy=0): return sum(dark(raw, 20, 140, y + dy, y + dy + 16) > 40 for y in (108, 170, 232))
+USED = 25                                              # the page opened from Home says first which route is in use: the rows are lower
 def in_use(raw, dy=0): return blue(raw, 60, 180, 95 + dy, 101 + dy) > 100          # the border of the first row, or of one below
 def paused(raw): return p.red(raw, 64, 114) > 20 and button(raw) and not listing(raw)
 
@@ -116,8 +117,7 @@ def no_ride(s):
     s.english()
     for x, y in ((120, 282), (120, 282)):
         s.tap(x, y)
-    s.drag(120, 280, 120, 60)
-    s.tap(120, 95)                                     # Routes
+    s.tap(g.ROUTES, g.HOME_Y)                          # Routes
     s.until("an empty list", lambda r: listing(r) and rows(r) == 0, 30)
     receive(s)
     s.cmd("d 1 1")
@@ -125,12 +125,12 @@ def no_ride(s):
     if not qr(s.step()):
         raise AssertionError("the page closed without a ride")
     s.cmd(LEFT)
-    s.until("the route in use", lambda r: listing(r) and rows(r) == 1 and in_use(r), 30)
+    s.until("the route in use", lambda r: listing(r) and rows(r, USED) == 1 and in_use(r, USED), 30)
     receive(s)
     s.cmd("d 1 0")                                     # one that cannot be read
     s.wait(25)
     s.cmd(LEFT)
-    s.until("the route of before still in use", lambda r: listing(r) and rows(r) == 2 and (in_use(r) != in_use(r, 62)), 30)
+    s.until("the route of before still in use", lambda r: listing(r) and rows(r, USED) == 2 and (in_use(r, USED) != in_use(r, USED + 62)), 30)
 
 
 def run(case, bad):

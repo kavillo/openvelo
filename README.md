@@ -16,6 +16,8 @@ Thanks also to Vitalii Tomin (HighwayStar) and the contributors of [c606-oss](ht
 - **Sensors and activities**: a sensor can suggest an activity when the device is turned on, for example one for each bike. Two sensors of the same kind, such as the shifters of two bikes, can both be paired.
 - **Settings during a ride**: open the settings and change the data pages from the pause page, which also shows the name of the activity.
 - **Elevation field**: the elevation of the route, or of the ride so far. Tap it to see all of it, 1 km or 150 m.
+- **Home**: the whole screen shows the activity in use, in its colour; a long press opens the list to choose another. Tried in the simulator only.
+- **Bike radar**: an ANT+ radar shows the cars behind on the edge of the ride pages, with a tone. Tried in the simulator only: do not rely on it.
 - **Turns**: each activity can switch off the turn cards and the zoom at turns.
 - **Map**: tap it to see the whole route; zoom out to 5 km on the scale bar.
 - **Phone transfer**: an option keeps the same Wi-Fi password every time. The web page has a new look, day and night, and shows the names in use.

@@ -31,6 +31,8 @@
 #include "ov_sensrun.h"
 #include "ov_keys.h"
 #include "ov_phonepass.h"
+#include "ov_radar.h"
+#include "ov_radarbar.h"
 #include "ov_upload.h"
 #include "ov_wifi.h"
 #include "ov_t9.h"
@@ -394,6 +396,14 @@ static void title_bar(lv_obj_t *root, const char *text)
     lv_obj_add_event_cb(t, back_cb, LV_EVENT_CLICKED, NULL);
 }
 
+/* a short value on the right of the title bar (the first child of the page) */
+static lv_obj_t *title_info(lv_obj_t *root)
+{
+    lv_obj_t *l = lbl(lv_obj_get_child(root, 0), &lv_font_montserrat_14, &theme_st_muted);
+    lv_label_set_text(l, "");
+    return l;
+}
+
 /* Settings also open from the pause page: what would break the recording waits for the end of the ride. */
 static bool in_ride(void) { return ride_mode() != RIDE_IDLE; }
 static bool ride_gate(void)   /* false, and says why, during a ride */
@@ -686,7 +696,7 @@ bool ov_pages_sensor_lost(bool riding, char *out, unsigned n)
         bool l;
         sens_state(&config_get()->sensors[i], &l);
         if (l) { was[i] = true; continue; }
-        if (!was[i] || lost) continue;
+        if (!was[i] || lost || config_get()->sensors[i].dev_type == ANT_DEV_RADAR) continue;   /* a radar has its own warning, sooner */
         const char *nm = sens_type_name(config_get()->sensors[i].dev_type);
         bool fem = !strncmp(nm, "Fascia", 6) || !strncmp(nm, "Cadenza", 7) || !strncmp(nm, "Velocit", 7) || !strncmp(nm, "Luce", 4);
         snprintf(out, n, ov_tr(fem ? "%s scollegata" : "%s scollegato"), nm);
@@ -717,8 +727,14 @@ static void sens_sub(const cfg_sensor_t *e, char *buf, size_t n, bool *live)
     else snprintf(buf, n, "%s", st);
 }
 
+static lv_obj_t *s_sens_count;   /* "2/3" in the title: connected, paired */
+
 static void sensors_tick(void)
 {
+    int paired, on = sensors_live(&paired);
+    char cnt[16] = "";
+    if (paired) snprintf(cnt, sizeof cnt, "%d/%d", on, paired);
+    if (strcmp(lv_label_get_text(s_sens_count), cnt)) lv_label_set_text(s_sens_count, cnt);
     for (int i = 0; i < config_get()->nsensors && i < CFG_MAX_SENSORS; i++) {
         bool live;
         char st[80];
@@ -764,6 +780,7 @@ static void sensors_build(lv_obj_t *root, int arg)
     memset(s_sens_stat, 0, sizeof s_sens_stat);
     s_ud_n = 0;
     title_bar(root, "Sensori");
+    s_sens_count = title_info(root);
     lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H - PIN_H);
     pinned_button(root, B_MAIN, &ov_icon_sens_17, "Aggiungi sensore", scan_btn_cb, NULL);
     lv_obj_t *first = NULL;
@@ -1046,6 +1063,7 @@ static void det_values(const cfg_sensor_t *e, const char **k1, const char **k2)
     case ANT_DEV_CADENCE: *k1 = "Cadenza"; break;
     case ANT_DEV_SPEED: *k1 = "Velocit\xC3\xA0"; break;
     case ANT_DEV_POWER: *k1 = "Potenza"; *k2 = "Cadenza"; break;
+    case ANT_DEV_RADAR: *k1 = "Auto dietro"; *k2 = "Distanza"; break;
     default: break;
     }
 }
@@ -1086,6 +1104,13 @@ static void sens_detail_tick(void)
         case ANT_DEV_CADENCE: if (!cs) snprintf(a, sizeof a, "%.0f rpm", (double)v.cadence_rpm); break;
         case ANT_DEV_SPEED: if (!ss) snprintf(a, sizeof a, "%.1f km/h", (double)v.speed_kmh); break;
         case ANT_DEV_POWER: snprintf(a, sizeof a, "%u W", v.power_w); snprintf(b, sizeof b, "%u rpm", v.power_cadence); break;
+        case ANT_DEV_RADAR: {
+            ov_radar_t r;
+            if (ov_radar_get(&r, (uint32_t)(esp_timer_get_time() / 1000)) != OV_RADAR_OK) break;
+            snprintf(a, sizeof a, "%d", r.n);
+            if (r.n) units_near(b, sizeof b, r.car[0].range_m);
+            break;
+        }
         default: break;
         }
     }
@@ -1175,6 +1200,16 @@ static void sens_wait_build(lv_obj_t *root, int arg)
 static void sens_wait_async(void *u) { (void)u; push(sens_wait_build, 0, NULL, NULL); }
 static void sens_wait_cb(lv_event_t *e) { (void)e; lv_async_call(sens_wait_async, NULL); }
 
+static void radar_sound_cb(lv_event_t *e)
+{
+    if (ov_radarbar_set_sound(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED))) return;
+    ov_store_take_failed();   /* told here */
+    ui_toast_icon(UI_TOAST_WARN, "Non riuscito, riprova");
+    lv_async_call(async_rebuild, NULL);
+}
+
+static lv_obj_t *tog_row(lv_obj_t *parent, const char *title, bool on, lv_event_cb_t cb, void *ud);
+
 static void sens_detail_build(lv_obj_t *root, int idx)
 {
     if (idx >= config_get()->nsensors) { lv_async_call(async_pop, NULL); return; }
@@ -1192,6 +1227,7 @@ static void sens_detail_build(lv_obj_t *root, int idx)
     val_row(list, "Attivit\xC3\xA0 da proporre", act < 0 ? "Nessuna" : ov_profile(act)->name, "", sens_act_cb, NULL);
     const char *k1, *k2;
     det_values(e, &k1, &k2);
+    if (e->dev_type == ANT_DEV_RADAR) tog_row(list, "Suono auto in arrivo", ov_radarbar_sound(), radar_sound_cb, NULL);
     if (k1) s_dv[0] = det_row(list, k1, "-", false);
     if (k2) s_dv[1] = det_row(list, k2, "-", false);
     s_dv[2] = det_row(list, "Ultimo dato", "-", false);
@@ -1274,6 +1310,7 @@ static void route_del(int i)
 static void route_detail_build(lv_obj_t *root, int idx);
 static void route_choose_build(lv_obj_t *root, int idx);
 static void routes_build(lv_obj_t *root, int mode);
+static void act_route_name(char *rn, size_t n);
 
 static void snap_close(void);
 static void route_open_detail_async(void *u) { push(route_detail_build, (int)(intptr_t)u, NULL, snap_close); }
@@ -1568,6 +1605,21 @@ static void routes_build(lv_obj_t *root, int mode)   /* 0 browse, 1 choose for a
     else {
         lv_obj_t *card = swipe_row(list, ROW_H, route_tap_none, NULL, 0, NULL);
         card_text(card, "Nessun percorso", NULL, NULL);
+    }
+    if (route_loaded() && mode == 0) {   /* the one in use, first of all; a long name leaves its length readable */
+        char name[ROUTE_NAME_MAX], far[16];
+        act_route_name(name, sizeof name);
+        units_far(far, sizeof far, route_length_m(), 1);
+        lv_obj_t *use = plain(list);
+        lv_obj_set_size(use, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(use, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(use, GAP, 0);
+        lv_obj_t *u = lbl(use, &lv_font_montserrat_14, &theme_st_text);
+        lv_obj_set_flex_grow(u, 1);
+        lv_label_set_long_mode(u, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(u, lv_font_get_line_height(ui_font(&lv_font_montserrat_14)));
+        lv_label_set_text_fmt(u, ov_tr("In uso: %s"), name);
+        (lv_label_set_text)(lbl(use, &lv_font_montserrat_14, &theme_st_muted), far);
     }
     if (s_nroutes) {
         lv_obj_t *cnt = lbl(list, &lv_font_montserrat_12, &theme_st_muted);
@@ -2032,6 +2084,58 @@ static lv_obj_t *type_card(lv_obj_t *list, int color, int icon, const char *name
     return c;
 }
 
+/* the activities shown on Home, one card each; the user data of a card is base + its index. `in_use`: with their bikes and a
+ * mark on the one in use, else a chevron */
+static void act_cards(lv_obj_t *list, lv_event_cb_t cb, int base, bool in_use)
+{
+    for (int p = 0; p < ov_profile_count(); p++) {
+        const ov_profile_t *a = ov_profile(p);
+        if (a->hidden) continue;
+        lv_obj_t *c = type_card(list, a->color, a->icon, a->name, cb, base + p);
+        bool dark;
+        ov_home_profile_color(a->color, &dark);
+        lv_color_t fg = dark ? lv_color_hex(0x14181D) : lv_color_white();
+        lv_obj_t *name = lv_obj_get_child(c, 0);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(name, lv_font_get_line_height(ui_font(&lv_font_montserrat_18)));
+        lv_obj_t *disc = plain(c);
+        lv_obj_set_size(disc, 34, 34);
+        lv_obj_set_style_radius(disc, R_TILE, 0);
+        lv_obj_set_style_bg_color(disc, fg, 0);
+        lv_obj_set_style_bg_opa(disc, LV_OPA_20, 0);
+        lv_obj_move_to_index(disc, 0);
+        lv_obj_t *im = lv_obj_get_child(c, -1);   /* the icon goes inside the disc */
+        lv_obj_set_parent(im, disc);
+        lv_obj_center(im);
+        lv_obj_set_style_pad_column(c, GAP_L, 0);
+        if (!in_use) {
+            img(c, &ov_icon_chev_17, fg);
+            continue;
+        }
+        const ov_bike_t *b = ov_bike(ov_bikes_find(a->bike));
+        if (b) {
+            lv_obj_t *col = plain(c);
+            lv_obj_set_height(col, LV_SIZE_CONTENT);
+            lv_obj_set_flex_grow(col, 1);
+            lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_parent(name, col);
+            lv_obj_set_flex_grow(name, 0);
+            lv_obj_set_width(name, LV_PCT(100));
+            lv_obj_t *bl = lv_label_create(col);
+            lv_obj_set_style_text_font(bl, ui_font(&lv_font_montserrat_12), 0);
+            lv_obj_set_style_text_color(bl, fg, 0);
+            lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT);
+            lv_obj_set_size(bl, LV_PCT(100), lv_font_get_line_height(ui_font(&lv_font_montserrat_12)));
+            (lv_label_set_text)(bl, b->name);   /* the name as it is, not translated */
+        }
+        if (p != ov_profile_current()) continue;
+        img(c, &ov_icon_check_17, fg);
+        lv_obj_set_style_outline_width(c, 2, 0);
+        lv_obj_set_style_outline_pad(c, 1, 0);
+        lv_obj_set_style_outline_color(c, theme_colors()->fg, 0);
+    }
+}
+
 static void route_choose_build(lv_obj_t *root, int idx)
 {
     title_bar(root, "Quale attivit\xC3\xA0?");
@@ -2047,26 +2151,30 @@ static void route_choose_build(lv_obj_t *root, int idx)
         units_far(far, sizeof far, rs->len_m, 1);
         lv_label_set_text_fmt(what, "%s  \xC2\xB7  %s", name, far);
     } else lv_label_set_text(what, name);
-    for (int p = 0; p < ov_profile_count(); p++) {
-        const ov_profile_t *a = ov_profile(p);
-        if (a->hidden) continue;
-        lv_obj_t *c = type_card(list, a->color, a->icon, a->name, choose_pick_cb, idx * 10 + p);
-        bool dark;
-        ov_home_profile_color(a->color, &dark);
-        lv_color_t fg = dark ? lv_color_hex(0x14181D) : lv_color_white();
-        lv_obj_t *disc = plain(c);
-        lv_obj_set_size(disc, 34, 34);
-        lv_obj_set_style_radius(disc, R_TILE, 0);
-        lv_obj_set_style_bg_color(disc, fg, 0);
-        lv_obj_set_style_bg_opa(disc, LV_OPA_20, 0);
-        lv_obj_move_to_index(disc, 0);
-        lv_obj_t *im = lv_obj_get_child(c, -1);   /* the icon goes inside the disc */
-        lv_obj_set_parent(im, disc);
-        lv_obj_center(im);
-        lv_obj_set_style_pad_column(c, GAP_L, 0);
-        img(c, &ov_icon_chev_17, fg);
-    }
+    act_cards(list, choose_pick_cb, idx * 10, false);
 }
+
+/* Home, long press on the activity: another one becomes the one in use, and Home is back */
+static void act_use_async(void *u)
+{
+    ov_profile_select((int)(intptr_t)u);
+    ov_pages_close_all();
+}
+static void act_use_cb(lv_event_t *e) { lv_async_call(act_use_async, lv_event_get_user_data(e)); }
+
+static void act_choose_build(lv_obj_t *root, int arg)
+{
+    (void)arg;
+    title_bar(root, "Quale attivit\xC3\xA0?");
+    act_cards(list_area(root, TITLE_H, PAGE_H - TITLE_H), act_use_cb, 0, true);
+}
+
+static void act_choose_async(void *u)
+{
+    (void)u;
+    if (!s_depth && ride_mode() == RIDE_IDLE) push(act_choose_build, 0, NULL, NULL);
+}
+void ov_pages_open_choose(void) { lv_async_call(act_choose_async, NULL); }
 
 static void note(lv_obj_t *parent, const char *text);
 static lv_obj_t *val_row(lv_obj_t *list, const char *title, const char *sub, const char *value, lv_event_cb_t cb, void *ud);
@@ -2518,6 +2626,7 @@ static void history_build(lv_obj_t *root, int arg)
     lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H - PIN_H);
     int total = 0;
     s_nhist = history_list(s_hist, MAX_HIST, &total);
+    if (total) lv_label_set_text_fmt(title_info(root), total == 1 ? ov_tr("%d corsa") : ov_tr("%d corse"), total);
     hcache_load();
     lv_obj_t *first = NULL;
     for (int i = 0; i < s_nhist; i++) {
@@ -3009,13 +3118,17 @@ static void bike_edit_build(lv_obj_t *root, int idx)
 static lv_obj_t *s_act_sens, *s_act_sens_sub, *s_act_gps, *s_act_route_sub;
 
 /* "name · length" of the route in use, or the empty answer */
+static void act_route_name(char *rn, size_t n)   /* of the route loaded */
+{
+    route_label(route_name(), rn, n);
+    if (config_get()->route_reverse && strlen(rn) < n - 12) strcat(rn, ov_tr(" (inverso)"));
+}
+
 static void act_route_text(char *out, size_t n)
 {
     if (!route_loaded()) { snprintf(out, n, "Nessun percorso scelto"); return; }
-    char rn[ROUTE_NAME_MAX];
-    route_label(route_name(), rn, sizeof rn);
-    if (config_get()->route_reverse && strlen(rn) < sizeof rn - 12) strcat(rn, ov_tr(" (inverso)"));
-    char far[16];
+    char rn[ROUTE_NAME_MAX], far[16];
+    act_route_name(rn, sizeof rn);
     units_far(far, sizeof far, route_length_m(), 1);
     snprintf(out, n, "%s  \xC2\xB7  %s", rn, far);
 }

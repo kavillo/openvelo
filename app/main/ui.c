@@ -55,6 +55,7 @@
 #include "ov_button.h"
 #include "ov_style.h"
 #include "ov_climbpage.h"
+#include "ov_radarbar.h"
 
 #define MAX_PAGES (2 + CFG_PAGES + 1)   /* idle, status, data pages, the climb page */
 #define HDR_H 28
@@ -148,7 +149,7 @@ static void start_ride_cb(void) { if (s_on_start) s_on_start(); }
 static void build_idle(lv_obj_t *scr)
 {
     s_page_idle = page(scr);
-    static const ov_home_cb_t cb = { home_activity_cb, home_row_cb };
+    static const ov_home_cb_t cb = { home_activity_cb, ov_pages_open_choose, home_row_cb };
     ov_home_build(s_page_idle, &cb);
     ov_pages_init(start_ride_cb, end_ride_cb);
 }
@@ -289,17 +290,6 @@ static void auto_theme_tick(void)
     map_place(s_page_idx);
 }
 
-static uint32_t s_home_route_gen = UINT32_MAX;
-static void home_route_refresh(void)
-{
-    uint32_t g = route_generation() << 1 | config_get()->imperial;   /* openvelo: shown again when the units change */
-    if (g == s_home_route_gen) return;
-    s_home_route_gen = g;
-    char title[ROUTE_NAME_MAX] = "";
-    if (route_loaded()) route_title(route_name(), title, sizeof title);
-    ov_home_set_route(route_loaded() ? title : NULL, (uint32_t)route_length_m());
-}
-
 /* The ride page with the climb (the first of ov_ride) opens by itself shortly before a climb of the route and goes
  * back to the page it came from when the climb is over, also after a pause. A page chosen by hand in the meantime is left
  * alone (ov_climbauto.c). */
@@ -347,7 +337,6 @@ static void data_refresh_cb(lv_timer_t *t)
     climb_auto_tick();
     auto_theme_tick();
     if (s_page_idx == PAGE_IDLE) {
-        home_route_refresh();
     } else if (s_page_idx >= PAGE_FIRST_DATA && s_page_idx < s_npages && !ov_pages_active()) {   /* covered in a pause: the editor may be changing the layout this page was built from */
         datapage_refresh(&s_dp[s_dp_of_page[s_page_idx]]);
         char ses[16];
@@ -377,10 +366,11 @@ static void show_page(int idx)
         lv_obj_set_hidden(s_pages[i], i != idx);
     }
     bool to_home = idx == PAGE_IDLE && s_page_idx != PAGE_IDLE;
+    ov_bar_set_home(idx == PAGE_IDLE);
     ov_bar_show(idx == PAGE_IDLE || idx >= PAGE_FIRST_DATA);   /* the map and status pages still have their own header */
     s_page_idx = idx;
     map_place(idx);
-    if (to_home) ov_home_reset();
+    if (to_home) ov_home_refresh();
     if (idx >= 0 && idx != PAGE_IDLE) no_scroll(s_pages[idx]);   /* cheap; catches rebuilt cells */
     data_refresh_cb(NULL);   /* don't wait for the timer */
 }
@@ -454,7 +444,7 @@ void ui_settings_closed(void)
         ui_set_gps(&g);
     }
     apply_theme_colors();
-    ov_home_reset();
+    ov_home_refresh();
     ov_home_units();
     build_data_pages(lv_screen_active());
     set_ring(true);
@@ -627,6 +617,7 @@ void ui_hide_summary(void)
 {
     ui_lock();
     if (s_summary) { lv_obj_delete(s_summary); s_summary = NULL; }
+    ov_bar_tint();
     ui_unlock();
 }
 
@@ -703,6 +694,7 @@ void ui_show_summary(void)
     summary_field(grid, "Potenza media", FIELD_STAT(STAT_POWER, AGG_AVG));
 
     ov_button(s_summary, B_MAIN, NULL, "Chiudi", BTN_H, summary_done_cb, NULL);
+    ov_bar_tint();
     ui_unlock();
 }
 
@@ -825,7 +817,7 @@ void ui_diag_get(ui_diag_t *out)
 }
 
 /* Warning strips under the status bar (design canvas): one at a time, the first active in this order */
-enum { STRIP_LAP, STRIP_GOAL, STRIP_GPS, STRIP_SENSOR, STRIP_OFFROUTE, STRIP_BACKWARDS, STRIP_COUNT };
+enum { STRIP_RADAR, STRIP_LAP, STRIP_GOAL, STRIP_GPS, STRIP_SENSOR, STRIP_OFFROUTE, STRIP_BACKWARDS, STRIP_COUNT };
 enum { SC_WARN, SC_INFO, SC_ALERT };
 typedef struct { bool on, closed; int color; char title[48], sub[112]; uint32_t until_ms; } strip_t;
 static strip_t s_strip[STRIP_COUNT];
@@ -944,7 +936,7 @@ static int strip_tone(int id)
     switch (id) {
     case STRIP_OFFROUTE: return OV_TONE_OFF_ROUTE;
     case STRIP_LAP: return OV_TONE_CLICK;
-    case STRIP_GPS: case STRIP_SENSOR: return OV_TONE_LOST;
+    case STRIP_GPS: case STRIP_SENSOR: case STRIP_RADAR: return OV_TONE_LOST;
     case STRIP_GOAL: return -1;
     default: return OV_TONE_NOTICE;
     }
@@ -1185,6 +1177,8 @@ static void strips_tick_cb(lv_timer_t *t)
         lost_shown = false;
     }
 
+    const char *radar = s_mode == RIDE_IDLE ? NULL : ov_radarbar_warning();   /* in a pause too: the bar is there */
+    strip_set(STRIP_RADAR, radar != NULL, SC_ALERT, radar ? ov_tr(radar) : "", ov_tr("Le auto non si vedono"));
     strip_set(STRIP_SENSOR, ov_pages_sensor_lost(riding, buf, sizeof buf), SC_ALERT, buf, "Provo a riconnettere...");
 
     bool moving_in_pause = s_mode == RIDE_PAUSED && !ride_auto_paused() && g.valid && g.speed_kmh > 6.0f;
@@ -1252,6 +1246,12 @@ static void strips_tick_cb(lv_timer_t *t)
         snprintf(buf, sizeof buf, "%s \xC2\xB7 %s", title, far);
         show_popup(UI_POPUP_ARRIVAL, "Sei arrivato", buf, b, 2);
     }
+}
+
+static void radar_tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    ov_radarbar_tick(s_mode != RIDE_IDLE, s_page_idx >= PAGE_FIRST_DATA && !ov_pages_active(), !s_popup);
 }
 
 /* Touch lock after a while without touches, only while riding and with no page open. */
@@ -1373,6 +1373,7 @@ void ui_create(void)
     lv_obj_add_event_cb(scr, gesture_cb, LV_EVENT_GESTURE, NULL);
     lv_timer_create(autolock_cb, 1000, NULL);
     lv_timer_create(strips_tick_cb, 1000, NULL);
+    lv_timer_create(radar_tick_cb, OV_RADARBAR_MS, NULL);
 
     prog_build(scr);
     build_data_pages(scr);
@@ -1665,7 +1666,6 @@ void ui_set_sensors(const ant_sensors_t *v, const ant_channel_t *ch, size_t nch)
     s_diag.ant_live = live_n;
     s_diag.ant_n = (int)nch;
     ov_bar_set_sensors(live_n);
-    ov_home_set_sensors(live_n, (int)nch);
     ui_unlock();
 }
 

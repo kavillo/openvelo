@@ -7,6 +7,7 @@
 #include "freertos/semphr.h"
 #include "ant.h"
 #include "nrf_link.h"
+#include "ov_radar.h"
 #include "shifting.h"
 
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return (SemaphoreHandle_t)1; }
@@ -65,6 +66,18 @@ int main(void)
     assert(s_sent == sent + 1 && ch(ANT_DEV_HR)->state == ANT_ST_SEARCHING);
     page(ANT_DEV_HR);
     assert(ant_live(ANT_DEV_HR, ANT_DEV_HR));
+
+    /* a radar: its pages reach ov_radar.c; another radar, or none, starts from nothing */
+    ov_radar_t cars;
+    ant_connect(ANT_DEV_RADAR, 440, 5);
+    frame(ANT_DEV_RADAR, (uint8_t[8]){ 0x30, 0x02, 0, 10, 0, 0, 5, 0 });
+    assert(ant_live(ANT_DEV_RADAR, ANT_DEV_RADAR) && ov_radar_get(&cars, (uint32_t)s_ms) == OV_RADAR_OK && cars.n == 1 && cars.car[0].fast);
+    ant_connect(ANT_DEV_RADAR, 441, 5);
+    assert(ov_radar_get(&cars, (uint32_t)s_ms) == OV_RADAR_NEVER && !cars.n);
+    frame(ANT_DEV_RADAR, (uint8_t[8]){ 0x30, 0, 0, 0, 0, 0, 0, 0 });
+    assert(ov_radar_get(&cars, (uint32_t)s_ms) == OV_RADAR_OK && !cars.n);
+    ant_forget(ANT_DEV_RADAR);
+    assert(ov_radar_get(&cars, (uint32_t)s_ms) == OV_RADAR_NEVER);
 
     /* one of two: its own time, and no second search when it is up */
     ant_connect_one_of(ANT_DEV_SHIFTING, 0x1265, 5, 7);

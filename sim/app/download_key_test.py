@@ -48,8 +48,7 @@ def settings(s):
     s.english()
     for x, y in ((120, 282), (120, 282)):              # Next, Next
         s.tap(x, y)
-    s.drag(120, 280, 120, 60)
-    s.tap(120, 260)                                    # Settings
+    s.tap(g.SETTINGS, g.HOME_Y)                    # Settings
 
 
 def scroll(s, n):

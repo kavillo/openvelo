@@ -65,8 +65,7 @@ class Sim(p.Sim):
         self.limit(self.after)
 
     def settings(self):                                # from Home
-        self.drag(120, 280, 120, 60)
-        self.tap(120, 260)
+        self.tap(g.SETTINGS, g.HOME_Y)
 
     def map_page(self):                                # from the top of Settings
         self.drag(120, 280, 120, 200)
@@ -81,7 +80,7 @@ class Sim(p.Sim):
 
 
 def page(raw): return raw[g.W * 2 * 26:]               # without the status bar: the clock moves on
-def home(raw): return g.px(raw, 40, 150)[2] > 25 and g.px(raw, 40, 150)[0] < 16   # the blue card of the first activity
+def home(raw): return g.px(raw, 40, 150)[2] > 25 and g.px(raw, 40, 150)[0] < 16   # the blue of the first activity
 def warned(raw): return sum(1 for y in range(40, 310) for x in range(240)      # the red icon of a warning
                             if (lambda c: c[0] > 23 and c[1] < 20 and c[2] < 12)(g.px(raw, x, y))) > 60
 

@@ -1,6 +1,6 @@
 /* Origin: HighwayStar/c606-oss @ ec9f1ee6ef88bda847091ef94180399831e63f87, main/ant.c
  * Copyright (C) Vitalii Tomin (HighwayStar) and contributors. GPL-3.0-or-later.
- * Modified by openvelo (power meter calibration, several sensors of a kind); see UPSTREAM.md. */
+ * Modified by openvelo (power meter calibration, several sensors of a kind, radar); see UPSTREAM.md. */
 /*
  * ANT+ sensors through the nRF co-processor.
  *
@@ -20,6 +20,7 @@
 #include "ant.h"
 #include "shifting.h"
 #include "ov_calib.h"
+#include "ov_radar.h"
 
 static const char *TAG = "ant";
 
@@ -106,6 +107,7 @@ void ant_set_scan_cb(ant_scan_cb_t cb, void *ctx)
 static void forget_values(uint8_t dev_type)
 {
     if (dev_type == ANT_DEV_SHIFTING || dev_type == ANT_DEV_DI2) shifting_reset();
+    if (dev_type == ANT_DEV_RADAR) ov_radar_reset();
     if (dev_type == ANT_DEV_CADENCE || dev_type == ANT_DEV_SPD_CAD) s_cad.valid = false;
     if (dev_type == ANT_DEV_SPEED || dev_type == ANT_DEV_SPD_CAD) s_spd.valid = false;
 }
@@ -200,6 +202,7 @@ void ant_forget(uint8_t dev_type)
     size_t i = c - s_ch;
     memmove(&s_ch[i], &s_ch[i + 1], (s_nch - i - 1) * sizeof s_ch[0]);
     s_nch--;
+    if (dev_type == ANT_DEV_RADAR) ov_radar_reset();
     ESP_LOGI(TAG, "forgot %s", ant_dev_name(dev_type));
 }
 
@@ -285,6 +288,9 @@ static void decode_page(uint8_t dev_type, const uint8_t *pg, uint32_t now)
     case ANT_DEV_DI2:
         shifting_di2_page(pg);
         break;
+    case ANT_DEV_RADAR:   /* openvelo */
+        ov_radar_page(pg, now);
+        break;
     default:
         break;
     }
@@ -351,7 +357,10 @@ bool ant_handle_frame(const uint8_t *f, size_t len)
     if (is_ant_type(cmd)) {
         ant_channel_t *c = find_ch(cmd);
         static uint32_t logged, last_page_log;
-        if (logged < 20 || now - last_page_log >= 10000) {
+        static uint32_t cars_log;   /* openvelo: with cars in it, a radar page a second, to compare with the road */
+        bool cars = cmd == ANT_DEV_RADAR && (p[0] == 0x30 || p[0] == 0x31) && p[1] && now - cars_log >= 1000;
+        if (cars) cars_log = now;
+        if (cars || logged < 20 || now - last_page_log >= 10000) {
             last_page_log = now;
             ESP_LOGI(TAG, "%s page %02x: %02x %02x %02x %02x %02x %02x %02x", ant_dev_name(cmd),
                      p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);

@@ -70,8 +70,7 @@ def open_connections(s):
     s.english()
     for x, y in ((120, 282), (120, 282)):              # Next, Next
         s.tap(x, y)
-    s.drag(120, 280, 120, 60)
-    s.tap(120, 260)                                    # Settings
+    s.tap(g.SETTINGS, g.HOME_Y)                    # Settings
     for _ in range(3):                                 # to the very end of the list, where the rows are always in the same place
         s.drag(120, 280, 120, 60)
     at_rest(s)

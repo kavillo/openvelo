@@ -68,8 +68,7 @@ def open_activity(s, y=110):                           # Settings > Activities >
     s.english()
     for x, y1 in ((120, 282), (120, 282)):             # Next, Next
         s.tap(x, y1)
-    s.drag(120, 280, 120, 60)
-    s.tap(120, 260)                                    # Settings
+    s.tap(g.SETTINGS, g.HOME_Y)                    # Settings
     s.tap(120, 211)                                    # Activities
     s.tap(120, y)
     s.drag(120, 280, 120, 60)

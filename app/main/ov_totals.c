@@ -40,7 +40,6 @@ static void show(void)
     uint64_t ms = 0;
     for (int i = 0; i < s_n; i++) { m += s_ride[i].c.metres; ms += s_ride[i].c.ms; }
     ov_home_set_totals((uint32_t)(m / 1000), (uint32_t)(ms / 60000));
-    ov_home_set_history(s_n);
 }
 
 static void load_cache(void)

@@ -17,7 +17,7 @@ import guide_shots as g
 import phone_page_test as p
 from download_key_test import RIDE, riding
 
-ROUTES, HISTORY = 95, 205                              # rows of Home, scrolled to its end
+ROUTES, HISTORY = g.ROUTES, g.HISTORY              # the icons of Home
 
 
 class Sim(p.Sim):
@@ -50,11 +50,9 @@ class Sim(p.Sim):
             self.tap(120, 282)
         p.at_rest(self)
 
-    def open(self, home_row, row):                     # from the first start to the page of a route or ride
+    def open(self, icon, row):                      # from the first start to the page of a route or ride
         self.home()
-        self.drag(120, 280, 120, 60)
-        p.at_rest(self)
-        self.tap(120, home_row)
+        self.tap(icon, g.HOME_Y)
         self.tap(100, row)
         p.at_rest(self)
 

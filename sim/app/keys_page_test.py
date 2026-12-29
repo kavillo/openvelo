@@ -19,10 +19,10 @@ CLICK, DOWN, UP = 0, 2, 3
 
 
 def dark(raw): return not any(raw)                     # the black cover over everything
-def dimmed(raw): return g.px(raw, 4, 316)[1] < 40      # a window over the page (theme day)
+def dimmed(raw): return g.px(raw, 4, 316)[1] < 40 and g.px(raw, 4, 316)[2] < 22   # a window over the page (theme day) or over the blue Home
 def lit(raw): return not dark(raw) and not dimmed(raw)
-def title(raw):                                        # "Settings", between where the icon and the text of a row of Home are
-    return sum(1 for y in range(36, 60) for x in range(52, 59) if g.px(raw, x, y)[1] < 32) > 8
+def title(raw):                                        # "Settings", on the light page: Home has the colour of the activity
+    return g.px(raw, 4, 50)[1] > 50 and sum(1 for y in range(36, 60) for x in range(52, 59) if g.px(raw, x, y)[1] < 32) > 8
 
 def paused(raw): return p.red(raw, 74, 104) > 20       # "End ride", in red
 
@@ -43,8 +43,7 @@ class Sim(p.Sim):
         return self.step()
 
     def settings(self):
-        self.drag(120, 280, 120, 60)
-        self.tap(120, 260)
+        self.tap(g.SETTINGS, g.HOME_Y)
         assert title(self.step()), "the settings did not open"
 
 
@@ -106,7 +105,7 @@ def choose(s):                                         # Settings > Buttons
     s.tap(120, 157)                                    # other pages, left key
     s.tap(120, 198)                                    # go to Home
     assert not title(s.k(LEFT)), "the left key does not close all the pages"
-    assert g.px(s.k(LEFT), 4, 316)[1] < 40, "no control centre"
+    assert dimmed(s.k(LEFT)), "no control centre"
     assert lit(s.k(LEFT)), "a second press does not close the control centre"
     s.k(RIGHT)                                         # a ride
     assert paused(s.k(RIGHT)), "no pause page"
@@ -118,7 +117,7 @@ def choose(s):                                         # Settings > Buttons
     s.k(RIGHT, UP)
     s.k(RIGHT)                                         # the ride ends
     s.k(LEFT)                                          # its summary closes
-    assert g.px(s.k(LEFT), 4, 316)[1] < 40, "no control centre after the ride"
+    assert dimmed(s.k(LEFT)), "no control centre after the ride"
     s.tap(62, 101)                                     # the lock
     assert lit(s.step()), "the lock did not close the control centre"
     assert lit(s.k(LEFT)), "the control centre opens over the touch lock"

@@ -124,8 +124,7 @@ def units(s):                                          # miles chosen after the 
     s.tap(30, 298)                                     # back to Home: the pages of the ride are made
     for _ in range(4):
         s.tap(20, 48)
-    s.drag(120, 280, 120, 60)
-    s.tap(120, 260)                                    # Settings
+    s.tap(g.SETTINGS, g.HOME_Y)                    # Settings
     for _ in range(2):
         s.drag(120, 280, 120, 60)
     s.tap(120, 135)                                    # Language and region

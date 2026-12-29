@@ -22,9 +22,9 @@ On the touch screen swipe sideways for pages and tap an icon to open it. If the 
 
 ## Home and activities
 
-The Home screen shows your totals, the current activity, Sensors, Routes, Training, History and Settings.
+The Home screen has the colour of the current activity and shows its icon, its name and its bike, with your totals above. The five icons at the bottom are Sensors, Routes, Training, History and Settings. Each page says at once what matters: how many of the paired sensors are connected (2/3), the route in use and its length, the goal, the number of rides.
 
-![Home](images/home.png) An **activity** (road, gravel, MTB, trekking, or your own, up to 8) has its own data pages, its own name written into the ride file and its own bike. Switch activity from the Home activity card.
+![Home](images/home.png) An **activity** (road, gravel, MTB, trekking, or your own, up to 8) has its own data pages, its own name written into the ride file and its own bike. A tap on the activity opens it. A long press opens the list of the activities: tap one to use it. A swipe does not change the activity.
 
 **Turn cards** (Settings > Activities > the activity) *(tried in the simulator only)*: switch it off and the card of the next turn does not open in rides with that activity. The tone at the turns stays (Settings > Map > Beep), and so do the next turn cell and the yellow rejoin card. You can also change it from the settings of the pause page during a ride. To have no turn cards in any activity, use Settings > Map > Directions.
 
@@ -68,9 +68,17 @@ OpenVelo finds climbs on the loaded route and shows profile, gradient and remain
 
 ## Sensors
 
-Settings > Sensors. ANT+ heart rate, speed, cadence and power sensors. Power calibration is in the sensor detail. *(not verified on the device: power calibration, searching for sensors)* Strava is not available yet.
+Settings > Sensors. ANT+ heart rate, speed, cadence and power sensors, electronic shifting and bike radar. Power calibration is in the sensor detail. *(not verified on the device: power calibration, searching for sensors)* Strava is not available yet.
 
 **An activity for each bike** *(tried in the simulator only)*: open a sensor and choose its "Suggested activity" (none at first). After the device is turned on it looks for the paired sensors, for 30 seconds or the time set in Settings > Sensors > Wait at power-on. If it finds a sensor of another activity it asks whether to switch to it; if it finds sensors of several activities it asks which one. It asks once after each power-on, and not at all if that activity is already in use, if you have started a ride or changed the activity, or if the wait is off. An activity that is not shown on Home is not suggested. A sensor that sleeps is found only once it wakes up: press a shifter button or spin the cranks.
+
+**Bike radar** *(tried in the simulator only, with made-up cars: never yet with a real radar)*: pair an ANT+ radar in Settings > Sensors like the others. During a ride the right edge of the data pages shows:
+
+- a thin green line: the radar works and sees no car;
+- a bar with a dot for each car, up to 8: the top of the bar is you, and a dot goes up as the car comes near (the bottom is 160 m or more). Amber = a car, red = the radar says that it comes fast;
+- a red "!": the radar was connected and now gives no data (for 2 seconds), is switching off or is in error. A warning at the top says it too; a tap closes the warning, the "!" stays. **Then nothing is known about the cars behind you.**
+
+Nothing on the edge means that no radar was heard since the device was turned on. A tone sounds for the first car, another one when a fast car comes; they need Settings > Sounds > Alert tones, and the radar's own page (Settings > Sensors > Radar) has a switch for them. A radar does not see everything: keep looking behind you, and do not rely on this function for your safety. With the technical log on, the data of the radar are written there once a second while there are cars.
 
 Two sensors of the same kind, for example the shifters of two bikes, can both be paired. One of them is connected at a time; the device looks for them in turn. During a ride it keeps looking for the one it was using.
 

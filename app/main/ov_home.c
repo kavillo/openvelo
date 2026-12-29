@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_app_desc.h"
+#include "ui.h"
 #include "units.h"
 #include "ov_goal.h"
 #include "board.h"
@@ -26,30 +27,18 @@
 #include "ov_tr.h"
 
 #define BAR_H 28
-#define CARD_W 176
-#define CARD_H 88
-#define CARD_GAP 8
 #define ROWS 5
-
-static lv_obj_t *s_row_title[5], *s_footer;
-static const char *s_row_name[5];
-static const char *footer(void)
-{
-    static char t[64];
-    snprintf(t, sizeof t, ov_tr("OpenVelo \xC2\xB7 versione %s"), esp_app_get_description()->version);
-    return t;
-}
+#define TILE_H 44
+#define TOP_H 34    /* the greeting and the totals */
 
 static ov_home_cb_t s_cb;
 static lv_obj_t *s_rec_dot, *s_lock;
 static int s_rec_state;   /* 0 off, 1 recording, 2 paused: the colour is applied again when the theme changes */
 static lv_obj_t *s_bar, *s_time, *s_temp, *s_gps, *s_sens, *s_sens_n, *s_bt, *s_wifi, *s_bat_box, *s_bat_fill, *s_bat_pct, *s_bat_bolt, *s_bat_halo;
-static lv_obj_t *s_scroll, *s_carousel, *s_dots[OV_PROFILES_MAX], *s_dot_row;
-static int s_shown[OV_PROFILES_MAX], s_nshown;   /* card -> activity */
+static lv_obj_t *s_page, *s_hero, *s_big, *s_name, *s_bike, *s_tile[ROWS];   /* Home: the activity in use, all over the screen */
 static lv_obj_t *s_greet, *s_km, *s_km_u, *s_min, *s_min_u;
-static lv_obj_t *s_row_right[ROWS], *s_row_sub[ROWS], *s_row[ROWS];
-static lv_obj_t *s_muted_img[8];
-static int s_muted_n, s_gps_state = 2;
+static bool s_on_home;   /* Home is the page shown (there may be pages of ov_pages over it) */
+static int s_gps_state = 2;
 static uint8_t s_pct = 100;
 
 /* Card colours: road blue, gravel orange, MTB green, trekking yellow (canvas), then red, purple, teal, grey. */
@@ -103,11 +92,28 @@ static lv_obj_t *icon(lv_obj_t *parent, const lv_image_dsc_t *dsc, lv_color_t c)
     return i;
 }
 
-static lv_obj_t *muted_icon(lv_obj_t *parent, const lv_image_dsc_t *dsc)
+/* the colour of the activity in use, and what is written on it */
+static lv_color_t home_bg(lv_color_t *fg)
 {
-    lv_obj_t *i = icon(parent, dsc, theme_colors()->muted);
-    if (s_muted_n < (int)(sizeof s_muted_img / sizeof s_muted_img[0])) s_muted_img[s_muted_n++] = i;
-    return i;
+    bool dark;
+    uint32_t c = ov_home_profile_color(ov_profile(ov_profile_current())->color, &dark);
+    if (fg) *fg = dark ? lv_color_hex(0x14181D) : lv_color_white();
+    return lv_color_hex(c);
+}
+
+/* The status bar takes the colour of the activity on Home only: every other page has the colours of the theme. */
+static bool bar_tinted(void) { return s_on_home && !ov_pages_active() && !ui_summary_active(); }
+
+typedef struct { lv_color_t bg, fg, muted; } bar_look_t;
+static bar_look_t bar_look(void)
+{
+    const theme_colors_t *c = theme_colors();
+    bar_look_t b = { c->bg, c->fg, c->muted };
+    if (bar_tinted()) {
+        b.bg = home_bg(&b.fg);
+        b.muted = lv_color_mix(b.fg, b.bg, LV_OPA_60);
+    }
+    return b;
 }
 
 static lv_color_t green(void) { return theme_status(TS_GREEN); }
@@ -155,33 +161,49 @@ static void conn_refresh(bool force)
 {
     static ov_conn_t bt_seen, wifi_seen;
     const app_cfg_t *cfg = config_get();
-    const theme_colors_t *c = theme_colors();
+    const bar_look_t c = bar_look();
     ov_conn_t bt = ov_conn_bt(ov_bt_available() && cfg->bt_on), wifi = ov_conn_wifi(cfg->wifi_on, ride_mode() != RIDE_IDLE && !ov_net_in_use());
     if (force || bt != bt_seen) {
         shown(s_bt, bt != OV_CONN_OFF);
-        lv_obj_set_style_image_recolor(s_bt, bt == OV_CONN_IDLE ? c->muted : c->fg, 0);
+        lv_obj_set_style_image_recolor(s_bt, bt == OV_CONN_IDLE ? c.muted : c.fg, 0);
     }
     if (force || wifi != wifi_seen) {
         shown(s_wifi, wifi != OV_CONN_OFF);
         lv_image_set_src(s_wifi, wifi == OV_CONN_LOW ? &ov_icon_wifi_low_14 : wifi == OV_CONN_MID ? &ov_icon_wifi_mid_14 :
                          wifi == OV_CONN_RIDE ? &ov_icon_wifi_off_14 : &ov_icon_wifi_14);
-        lv_obj_set_style_image_recolor(s_wifi, wifi == OV_CONN_IDLE || wifi == OV_CONN_RIDE ? c->muted : c->fg, 0);
+        lv_obj_set_style_image_recolor(s_wifi, wifi == OV_CONN_IDLE || wifi == OV_CONN_RIDE ? c.muted : c.fg, 0);
     }
     bt_seen = bt;
     wifi_seen = wifi;
 }
 
+/* the colour of a text of the bar: its themed style, or on Home the one of the activity */
+static void bar_text(lv_obj_t *l, bool tinted, lv_color_t c)
+{
+    if (tinted) lv_obj_set_style_text_color(l, c, 0);
+    else lv_obj_remove_local_style_prop(l, LV_STYLE_TEXT_COLOR, 0);
+}
+
 static void bar_colors(void)
 {
-    const theme_colors_t *c = theme_colors();
+    if (!s_bar) return;
+    const bar_look_t c = bar_look();
+    const bool tinted = bar_tinted();   /* green, amber and red cannot be told apart on every colour: there the icons are full or faded */
+    if (tinted) lv_obj_set_style_bg_color(s_bar, c.bg, 0);
+    else lv_obj_remove_local_style_prop(s_bar, LV_STYLE_BG_COLOR, 0);
+    bar_text(s_time, tinted, c.fg);
+    bar_text(s_sens_n, tinted, c.fg);
+    bar_text(s_bat_pct, tinted, c.fg);
+    bar_text(s_temp, tinted, c.muted);
     rec_colors();
-    lv_obj_set_style_image_recolor(s_sens, c->fg, 0);
+    lv_obj_set_style_image_recolor(s_sens, c.fg, 0);
     conn_refresh(true);
-    lv_obj_set_style_image_recolor(s_lock, c->fg, 0);
-    lv_obj_set_style_image_recolor(s_gps, s_gps_state == 2 ? green() : s_gps_state == 1 ? theme_status(TS_AMBER) : c->muted, 0);
-    lv_obj_set_style_border_color(s_bat_box, c->fg, 0);
+    lv_obj_set_style_image_recolor(s_lock, c.fg, 0);
+    lv_color_t gps = s_gps_state == 2 ? green() : s_gps_state == 1 ? theme_status(TS_AMBER) : c.muted;
+    lv_obj_set_style_image_recolor(s_gps, !tinted ? gps : s_gps_state == 2 ? c.fg : c.muted, 0);
+    lv_obj_set_style_border_color(s_bat_box, c.fg, 0);
     lv_color_t bc = s_pct <= 10 ? theme_status(TS_RED) : s_pct <= 20 ? theme_status(TS_AMBER) : green();
-    lv_obj_set_style_bg_color(s_bat_fill, bc, 0);
+    lv_obj_set_style_bg_color(s_bat_fill, tinted ? c.fg : bc, 0);
     bolt_apply();
 }
 
@@ -295,6 +317,20 @@ void ov_bar_show(bool on)
     if (!s_bar) return;
     if (on) lv_obj_remove_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(s_bar, LV_OBJ_FLAG_HIDDEN);
+    ov_bar_tint();
+}
+
+void ov_bar_set_home(bool on) { s_on_home = on; }
+
+/* called often (a page opens or closes): colours are set again only when something changed */
+void ov_bar_tint(void)
+{
+    static int seen = -1;
+    if (!s_bar) return;
+    int now = bar_tinted() ? ov_profile(ov_profile_current())->color : OV_COLORS;
+    if (now == seen) return;
+    seen = now;
+    bar_colors();
 }
 
 void ov_bar_set_lock(bool on)
@@ -320,10 +356,11 @@ static bool s_charging;
 static void bolt_apply(void)
 {
     if (!s_bat_bolt) return;
+    const bar_look_t c = bar_look();
     shown(s_bat_halo, s_charging);
     shown(s_bat_bolt, s_charging);
-    lv_obj_set_style_image_recolor(s_bat_halo, theme_colors()->bg, 0);
-    lv_obj_set_style_image_recolor(s_bat_bolt, theme_colors()->fg, 0);
+    lv_obj_set_style_image_recolor(s_bat_halo, c.bg, 0);
+    lv_obj_set_style_image_recolor(s_bat_bolt, c.fg, 0);
     lv_obj_update_layout(s_bat_box);
     lv_obj_align_to(s_bat_halo, s_bat_box, LV_ALIGN_CENTER, 0, 0);
     lv_obj_align_to(s_bat_bolt, s_bat_box, LV_ALIGN_CENTER, 0, 0);
@@ -365,136 +402,76 @@ void ov_bar_set_sensors(int live)
 
 /* ---- home ------------------------------------------------------------------ */
 
-static void chevron(lv_obj_t *parent) { muted_icon(parent, &ov_icon_chev_17); }
-
-static void card_cb(lv_event_t *e)
+/* A finger that moved is a swipe, not a tap, wherever it is lifted. The object touched first keeps the touch (PRESS_LOCK, the
+ * default), so where it began is known. */
+static lv_point_t s_press;
+static void press_cb(lv_event_t *e)
 {
-    int p = (int)(intptr_t)lv_event_get_user_data(e);
-    if (s_cb.on_activity) s_cb.on_activity(p);
+    (void)e;
+    if (lv_indev_active()) lv_indev_get_point(lv_indev_active(), &s_press);
 }
 
-static int card_index(void)
+static bool swiped(void)
 {
-    int x = lv_obj_get_scroll_x(s_carousel) + (CARD_W + CARD_GAP) / 2;
-    int i = x / (CARD_W + CARD_GAP);
-    return i < 0 ? 0 : i >= s_nshown ? s_nshown - 1 : i;
+    lv_point_t p;
+    if (!lv_indev_active()) return false;
+    lv_indev_get_point(lv_indev_active(), &p);
+    return LV_ABS(p.x - s_press.x) > 20 || LV_ABS(p.y - s_press.y) > 20;
 }
 
-static void dots_refresh(void)
+static void touchable(lv_obj_t *o)
 {
-    int cur = card_index();
-    for (int i = 0; i < s_nshown; i++) {
-        lv_obj_set_width(s_dots[i], i == cur ? 16 : 5);
-        lv_obj_set_style_bg_color(s_dots[i], i == cur ? theme_colors()->fg : theme_colors()->line, 0);
-    }
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(o, press_cb, LV_EVENT_PRESSED, NULL);
 }
 
-/* Only a swipe by the rider changes the activity: a scroll made by the program (carousel_show) must not,
- * or it could undo the choice made just before a ride starts. */
-static bool s_user_scroll;
-
-static void carousel_cb(lv_event_t *e)
+/* A short tap opens the activity in use, a long press the list to choose another. The activity never changes by a swipe:
+ * a row of cards that did so took a scroll made by the program for one by the rider, and the ride went on as another activity. */
+static void hero_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_SCROLL_BEGIN) s_user_scroll = lv_indev_active() != NULL;
-    else if (code == LV_EVENT_SCROLL) dots_refresh();
-    else if (code == LV_EVENT_SCROLL_END) {
-        if (s_user_scroll) ov_profile_select(s_shown[card_index()]);
-        s_user_scroll = false;
+    if (swiped()) return;
+    if (code == LV_EVENT_SHORT_CLICKED && s_cb.on_activity) s_cb.on_activity(ov_profile_current());
+    else if (code == LV_EVENT_LONG_PRESSED && s_cb.on_choose) {
+        s_cb.on_choose();
+        if (lv_indev_active()) lv_indev_wait_release(lv_indev_active());   /* the list opens under the finger: lifting it is not a tap on a card */
     }
 }
 
-static lv_obj_t *profile_card(lv_obj_t *parent, int i)
+static void tile_cb(lv_event_t *e)
 {
-    const ov_profile_t *pr = ov_profile(i);
-    lv_color_t fg = k_color[pr->color].dark_text ? lv_color_hex(0x14181D) : lv_color_white();
-    lv_obj_t *c = plain(parent);
-    lv_obj_set_size(c, CARD_W, CARD_H);
-    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_color_t base = lv_color_hex(k_color[pr->color].bg);
-    lv_obj_set_style_radius(c, R_PANEL, 0);
-    lv_obj_set_style_clip_corner(c, true, 0);   /* the big shape is cut by the rounded corners */
-    lv_obj_set_style_bg_color(c, lv_color_mix(lv_color_white(), base, 56), 0);   /* lighter on the left, the card colour on the right */
-    lv_obj_set_style_bg_grad_color(c, base, 0);
-    lv_obj_set_style_bg_grad_dir(c, LV_GRAD_DIR_HOR, 0);
-    lv_obj_set_style_bg_main_stop(c, 0, 0);
-    lv_obj_set_style_bg_grad_stop(c, 178, 0);   /* the card colour from 70 % on */
-    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(c, 1, 0);
-    lv_obj_set_style_border_color(c, lv_color_white(), 0);
-    lv_obj_set_style_border_opa(c, LV_OPA_20, 0);
-    lv_obj_set_style_pad_all(c, 11, 0);
-    lv_obj_t *shape = icon(c, k_icon_big[pr->icon < OV_TYPES ? pr->icon : 0], fg);   /* the bike chosen as the icon */
-    lv_obj_set_style_image_opa(shape, LV_OPA_40, 0);
-    lv_obj_add_flag(shape, LV_OBJ_FLAG_FLOATING);
-    lv_obj_set_pos(shape, 81, 1);   /* 96 px, 14 px out on the right and 22 px out at the bottom */
-    lv_obj_t *col = plain(c);
-    lv_obj_set_size(col, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_align(col, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_t *l = lv_label_create(col);
-    lv_obj_set_style_text_font(l, ui_font(&lv_font_montserrat_18), 0);
-    lv_obj_set_style_text_color(l, fg, 0);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_label_set_text(l, pr->name);
-    const ov_bike_t *bk = ov_bike(ov_bikes_find(pr->bike));
-    if (bk) {   /* the bike of this activity, under its name */
-        lv_obj_t *bl = lv_label_create(col);
-        lv_obj_set_style_text_font(bl, ui_font(&lv_font_montserrat_12), 0);
-        lv_obj_set_style_text_color(bl, fg, 0);
-        lv_obj_set_style_text_opa(bl, LV_OPA_80, 0);
-        lv_label_set_long_mode(bl, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(bl, LV_PCT(100));
-        (lv_label_set_text)(bl, bk->name);   /* the name as it is, not translated */
-    }
-    lv_obj_add_event_cb(c, card_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    return c;
+    if (!swiped() && s_cb.on_row) s_cb.on_row((int)(intptr_t)lv_event_get_user_data(e));
 }
 
-/* one card and one dot for each activity shown on Home */
-static void carousel_fill(void)
+/* the activity in use: colours, icon, name, bike */
+static void hero_refresh(void)
 {
-    if (!s_dot_row) return;
-    lv_obj_clean(s_carousel);
-    lv_obj_clean(s_dot_row);
-    s_nshown = 0;
-    for (int i = 0; i < ov_profile_count(); i++) {
-        if (ov_profile(i)->hidden) continue;
-        s_shown[s_nshown] = i;
-        lv_obj_add_flag(profile_card(s_carousel, i), LV_OBJ_FLAG_SNAPPABLE);
-        lv_obj_t *d = s_dots[s_nshown++] = plain(s_dot_row);
-        lv_obj_set_size(d, 5, 5);
-        lv_obj_set_style_radius(d, 3, 0);
-        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+    if (!s_hero) return;
+    const ov_profile_t *a = ov_profile(ov_profile_current());
+    lv_color_t fg, bg = home_bg(&fg);
+    const bool dark = lv_color_eq(fg, lv_color_white()) == false;   /* dark text: a light colour */
+    lv_obj_set_style_bg_color(s_page, bg, 0);
+    lv_obj_t *const txt[] = { s_greet, s_km, s_km_u, s_min, s_min_u, s_name, s_bike };
+    for (size_t i = 0; i < sizeof txt / sizeof txt[0]; i++) lv_obj_set_style_text_color(txt[i], fg, 0);
+    lv_image_set_src(s_big, k_icon_big[a->icon < OV_TYPES ? a->icon : 0]);
+    lv_obj_set_style_image_recolor(s_big, fg, 0);
+    lv_label_set_text(s_name, a->name);
+    const ov_bike_t *b = ov_bike(ov_bikes_find(a->bike));
+    (lv_label_set_text)(s_bike, b ? b->name : "");   /* the name as it is, not translated */
+    for (int i = 0; i < ROWS; i++) {
+        lv_obj_set_style_bg_color(s_tile[i], dark ? lv_color_white() : lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(s_tile[i], dark ? LV_OPA_40 : LV_OPA_20, 0);
+        lv_obj_set_style_bg_opa(s_tile[i], dark ? LV_OPA_70 : LV_OPA_40, LV_STATE_PRESSED);
+        lv_obj_set_style_image_recolor(lv_obj_get_child(s_tile[i], 0), fg, 0);
     }
 }
 
-/* cards again (the activities may have changed), at the current one */
-static void carousel_show(void)
-{
-    if (!s_dot_row) return;
-    carousel_fill();
-    int cur = 0;
-    for (int i = 0; i < s_nshown; i++) if (s_shown[i] == ov_profile_current()) cur = i;
-    lv_obj_update_layout(s_carousel);
-    lv_obj_scroll_to_x(s_carousel, cur * (CARD_W + CARD_GAP), LV_ANIM_OFF);
-    dots_refresh();
-}
-
-/* the greeting with the rider's name ("Ciao!" when there is none), the totals, the fixed texts */
+/* the activity in use, the greeting with the rider's name ("Ciao!" when there is none), the totals */
 void ov_home_refresh(void)
 {
-    for (int i = 0; i < 5; i++)   /* the fixed texts again: the language may have changed */
-        if (s_row_title[i]) lv_label_set_text(s_row_title[i], s_row_name[i]);
-    if (s_footer) lv_label_set_text(s_footer, footer());
     ov_totals_update();   /* a ride may have just ended or been deleted */
-    carousel_show();
-    if (s_row_right[2]) {
-        char goal[16];
-        ov_goal_label(goal, sizeof goal);
-        lv_label_set_text(s_row_right[2], goal);
-    }
+    hero_refresh();
+    ov_bar_tint();
     if (!s_greet) return;
     char hi[CFG_NAME_LEN + 16];
     if (config_get()->name[0]) snprintf(hi, sizeof hi, ov_tr("Ciao %s!"), config_get()->name);
@@ -502,137 +479,87 @@ void ov_home_refresh(void)
     if (strcmp(lv_label_get_text(s_greet), hi)) (lv_label_set_text)(s_greet, hi);   /* the name: as it is */
 }
 
-static void row_cb(lv_event_t *e)
+static lv_obj_t *home_text(lv_obj_t *parent, const lv_font_t *font)   /* its colour comes from hero_refresh() */
 {
-    if (s_cb.on_row) s_cb.on_row((int)(intptr_t)lv_event_get_user_data(e));
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, ui_font(font), 0);
+    return l;
 }
 
-static lv_obj_t *row(lv_obj_t *parent, int idx, const lv_image_dsc_t *ic, uint32_t color, const char *name)
+static lv_obj_t *home_line(lv_obj_t *parent, const lv_font_t *font)   /* in the middle, on one line */
 {
-    lv_obj_t *r = plain(parent);
-    lv_obj_set_size(r, LCD_H_RES - 20, 46);   /* 10 px at the sides, like the lists of the other pages */
-    lv_obj_set_style_margin_hor(r, 10, 0);
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_add_style(r, &theme_st_panel, 0);
-    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(r, R_NAV, 0);
-    lv_obj_set_style_pad_hor(r, PAD_H_S, 0);
-    lv_obj_set_style_pad_column(r, GAP_M, 0);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_bg_color(r, theme_colors()->line, LV_STATE_PRESSED);
-    s_row[idx] = r;
-    lv_obj_t *dot = plain(r);
-    lv_obj_set_size(dot, 30, 30);
-    lv_obj_set_style_radius(dot, 9, 0);
-    lv_obj_set_style_bg_color(dot, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-    lv_obj_t *im = icon(dot, ic, lv_color_white());
-    lv_obj_center(im);
-    lv_obj_t *col = plain(r);   /* title, and a second line when there is something to say */
-    lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(col, 1);
-    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t *l = text(col, &lv_font_montserrat_14, &theme_st_text);
-    lv_label_set_text(l, name);
-    s_row_title[idx] = l;
-    s_row_name[idx] = name;
-    lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+    lv_obj_t *l = home_text(parent, font);
     lv_obj_set_width(l, LV_PCT(100));
-    s_row_sub[idx] = text(col, &lv_font_montserrat_12, &theme_st_muted);
-    lv_label_set_long_mode(s_row_sub[idx], LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_row_sub[idx], LV_PCT(100));
-    lv_obj_add_flag(s_row_sub[idx], LV_OBJ_FLAG_HIDDEN);
-    s_row_right[idx] = text(r, &lv_font_montserrat_12, &theme_st_muted);
-    lv_label_set_text(s_row_right[idx], "");
-    chevron(r);
-    lv_obj_add_event_cb(r, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
-    return r;
-}
-
-static lv_obj_t *line_row(lv_obj_t *parent)
-{
-    lv_obj_t *r = plain(parent);
-    lv_obj_set_size(r, LV_PCT(100), 30);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, GAP, 0);
-    return r;
+    lv_obj_set_height(l, lv_font_get_line_height(ui_font(font)));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    return l;
 }
 
 void ov_home_build(lv_obj_t *page, const ov_home_cb_t *cb)
 {
     s_cb = *cb;
-    s_muted_n = 0;
-    lv_obj_t *sc = lv_obj_create(page);
-    lv_obj_remove_style_all(sc);
-    s_scroll = sc;
-    lv_obj_set_pos(sc, 0, BAR_H);
-    lv_obj_set_size(sc, LCD_H_RES, LCD_V_RES - BAR_H);
-    lv_obj_set_flex_flow(sc, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(sc, 0, 0);
-    lv_obj_set_style_pad_top(sc, 8, 0);
-    lv_obj_set_style_pad_bottom(sc, 12, 0);
-    lv_obj_set_style_pad_row(sc, 9, 0);
-    lv_obj_set_scroll_dir(sc, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(sc, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_add_flag(sc, LV_OBJ_FLAG_SCROLLABLE);
+    s_page = page;
 
     /* greeting and totals */
-    lv_obj_t *r1 = line_row(sc);
-    lv_obj_set_style_pad_hor(r1, PAD_H_S, 0);
-    s_greet = text(r1, &lv_font_montserrat_20, &theme_st_text);
+    lv_obj_t *top = plain(page);
+    lv_obj_set_pos(top, 0, BAR_H);
+    lv_obj_set_size(top, LCD_H_RES, TOP_H);
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_hor(top, PAD_H_S, 0);
+    lv_obj_set_style_pad_column(top, GAP_XS, 0);
+    s_greet = home_text(top, &lv_font_montserrat_18);
     lv_label_set_long_mode(s_greet, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(s_greet, lv_font_get_line_height(ui_font(&lv_font_montserrat_18)));
     lv_obj_set_flex_grow(s_greet, 1);
-    lv_obj_t *r2 = line_row(sc);
-    lv_obj_set_style_pad_hor(r2, PAD_H_S, 0);
-    lv_obj_set_flex_align(r2, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    s_km = text(r2, &ov_font_num_28, &theme_st_text);
-    s_km_u = text(r2, &lv_font_montserrat_12, &theme_st_muted);
-    s_min = text(r2, &ov_font_num_28, &theme_st_text);
-    s_min_u = text(r2, &lv_font_montserrat_12, &theme_st_muted);
-    lv_obj_set_style_pad_left(s_min, 6, 0);
-    lv_label_set_text(s_km_u, "km");
+    s_km = home_text(top, &lv_font_montserrat_18);
+    s_km_u = home_text(top, &lv_font_montserrat_12);
+    s_min = home_text(top, &lv_font_montserrat_18);
+    s_min_u = home_text(top, &lv_font_montserrat_12);
+    lv_obj_set_style_pad_left(s_min, 4, 0);
     lv_label_set_text(s_min_u, "min");
     ov_home_set_totals(0, 0);
-    ov_home_refresh();
 
-    /* carousel of activity cards */
-    s_carousel = plain(sc);
-    lv_obj_set_size(s_carousel, LCD_H_RES, CARD_H);
-    lv_obj_add_flag(s_carousel, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(s_carousel, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_set_flex_flow(s_carousel, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_hor(s_carousel, PAD_H_S, 0);
-    lv_obj_set_style_pad_column(s_carousel, CARD_GAP, 0);
-    lv_obj_set_scroll_dir(s_carousel, LV_DIR_HOR);
-    lv_obj_set_scroll_snap_x(s_carousel, LV_SCROLL_SNAP_START);
-    lv_obj_set_scrollbar_mode(s_carousel, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_add_event_cb(s_carousel, carousel_cb, LV_EVENT_SCROLL_BEGIN, NULL);
-    lv_obj_add_event_cb(s_carousel, carousel_cb, LV_EVENT_SCROLL, NULL);
-    lv_obj_add_event_cb(s_carousel, carousel_cb, LV_EVENT_SCROLL_END, NULL);
+    /* the activity in use: it fills what is left */
+    s_hero = plain(page);
+    lv_obj_set_pos(s_hero, 0, BAR_H + TOP_H);
+    lv_obj_set_size(s_hero, LCD_H_RES, LCD_V_RES - BAR_H - TOP_H - TILE_H - 2 * 10);
+    lv_obj_set_flex_flow(s_hero, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_hero, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(s_hero, PAD_H_S, 0);
+    lv_obj_set_style_pad_row(s_hero, GAP_XS, 0);
+    lv_obj_set_style_opa(s_hero, LV_OPA_70, LV_STATE_PRESSED);
+    touchable(s_hero);
+    lv_obj_add_event_cb(s_hero, hero_cb, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_hero, hero_cb, LV_EVENT_LONG_PRESSED, NULL);
+    s_big = icon(s_hero, k_icon_big[0], lv_color_white());
+    s_name = home_line(s_hero, &lv_font_montserrat_28);
+    s_bike = home_line(s_hero, &lv_font_montserrat_14);
 
-    lv_obj_t *dots = plain(sc);
-    lv_obj_set_size(dots, LV_PCT(100), 5);
-    lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(dots, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(dots, 5, 0);
-    s_dot_row = dots;
-    carousel_fill();
+    /* Sensori, Percorsi, Allenamento, Storico, Impostazioni */
+    static const lv_image_dsc_t *const ic[ROWS] = { &ov_icon_sens_22, &ov_icon_route_22, &ov_icon_goal_17, &ov_icon_clock_17, &ov_icon_gear_17 };
+    lv_obj_t *row = plain(page);
+    lv_obj_set_pos(row, 0, LCD_V_RES - TILE_H - 10);
+    lv_obj_set_size(row, LCD_H_RES, TILE_H);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_hor(row, PAD_H_S, 0);
+    lv_obj_set_style_pad_column(row, 5, 0);
+    for (int i = 0; i < ROWS; i++) {
+        lv_obj_t *t = s_tile[i] = plain(row);
+        lv_obj_set_size(t, 1, TILE_H);
+        lv_obj_set_flex_grow(t, 1);
+        lv_obj_set_style_radius(t, R_BOX, 0);
+        lv_obj_t *im = icon(t, ic[i], lv_color_white());
+        lv_obj_center(im);
+        if (ic[i]->header.w < 22) lv_image_set_scale(im, 256 * 22 / ic[i]->header.w);   /* as big as the others */
+        touchable(t);
+        lv_obj_add_event_cb(t, tile_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
 
-    row(sc, 0, &ov_icon_sens_17, 0x12A5C9, "Sensori");
-    row(sc, 1, &ov_icon_route_17, 0x2E9E57, "Percorsi");
-    row(sc, 2, &ov_icon_goal_17, 0x8DB600, "Allenamento");
-    row(sc, 3, &ov_icon_clock_17, 0x9B6BE0, "Storico");
-    row(sc, 4, &ov_icon_gear_17, 0x5B9BE6, "Impostazioni");
-    lv_obj_t *ft = text(sc, &lv_font_montserrat_12, &theme_st_muted);
-    lv_obj_set_width(ft, LV_PCT(100));
-    lv_obj_set_style_text_align(ft, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(ft, footer());
-    s_footer = ft;
-
+    s_on_home = true;
     bar_build(lv_layer_top());   /* one bar over everything that is created before the menus; hidden by ov_bar_show() */
-    ov_home_reset();
+    ov_home_refresh();
 }
 
 static uint32_t s_total_km, s_total_min;
@@ -649,47 +576,10 @@ void ov_home_set_totals(uint32_t km, uint32_t minutes)
 
 void ov_home_units(void) { ov_home_set_totals(s_total_km, s_total_min); }
 
-void ov_home_set_sensors(int live, int paired)
-{
-    if (s_row_right[0]) lv_label_set_text_fmt(s_row_right[0], "%d/%d", live, paired);
-}
-
-void ov_home_set_route(const char *name, uint32_t length_m)
-{
-    if (!s_row_right[1]) return;
-    if (!name || !*name) {
-        lv_label_set_text(s_row_right[1], "");
-        lv_obj_add_flag(s_row_sub[1], LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_label_set_text(s_row_sub[1], name);
-        lv_obj_remove_flag(s_row_sub[1], LV_OBJ_FLAG_HIDDEN);
-        char far[16];
-        units_far(far, sizeof far, length_m, 1);
-        lv_label_set_text(s_row_right[1], far);
-    }
-}
-
-void ov_home_set_history(int rides)
-{
-    if (!s_row_right[3]) return;
-    if (rides <= 0) lv_label_set_text(s_row_right[3], "");
-    else lv_label_set_text_fmt(s_row_right[3], rides == 1 ? ov_tr("%d corsa") : ov_tr("%d corse"), rides);
-}
-
+/* Home itself has the colours of the activity, by day and by night: only the bar over the other pages follows the theme */
 void ov_home_theme(void)
 {
-    if (!s_scroll) return;
+    if (!s_bar) return;
     s_theme_seen = theme_current();
-    for (int i = 0; i < s_muted_n; i++) lv_obj_set_style_image_recolor(s_muted_img[i], theme_colors()->muted, 0);
-    for (int i = 0; i < ROWS; i++)
-        if (s_row[i]) lv_obj_set_style_bg_color(s_row[i], theme_colors()->line, LV_STATE_PRESSED);
     bar_colors();
-    dots_refresh();
-}
-
-void ov_home_reset(void)
-{
-    if (!s_scroll) return;
-    lv_obj_scroll_to_y(s_scroll, 0, LV_ANIM_OFF);
-    ov_home_refresh();
 }

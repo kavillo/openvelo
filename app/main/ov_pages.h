@@ -10,6 +10,7 @@ void ov_pages_init(void (*start_ride)(void), void (*end_ride)(void));
 void ov_pages_open_activity(int profile);
 /* from Home: the activity page opens with no route (a route stays only while it is being used) */
 void ov_pages_open_activity_fresh(int profile);
+void ov_pages_open_choose(void);   /* Home, long press: the list of the activities, to choose the one in use */
 /* no ride running: drop the route in use (memory only, no write to the card) */
 void ov_pages_forget_route(void);
 /* From the map: asks "Rimuovere il percorso?"; on yes the route goes at once, also while riding (the recording goes on) */

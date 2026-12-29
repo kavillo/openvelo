@@ -28,7 +28,7 @@ def shot(s, name):                                     # OV_SHOTS=dir: the scree
 
 def dimmed(raw):                                       # a window is open, over a light page or over Home in any colour
     r, gr, b = g.px(raw, 4, 300)
-    return r < 20 and b < 22 and not (gr > 25 and r < 8)
+    return r < 20 and b < 22 and not (gr > 25 and r * 3 < gr)
 
 
 def orange(raw):                                       # Home has the colour of Gravel; Road is blue

@@ -25,7 +25,8 @@ CARD_Y = {"road": 95, "gravel": 155, "mtb": 215, "trekking": 275}
 
 def ink(raw, x0, x1): return sum(1 for y in range(38, 58) for x in range(x0, x1) if g.px(raw, x, y)[1] < 45)   # in the title
 def near(c, d): return abs(c[0] - d[0]) <= 1 and abs(c[1] - d[1]) <= 2 and abs(c[2] - d[2]) <= 1
-def home(raw, d): return all(near(g.px(raw, x, y), d) for x, y in ((10, 100), (230, 100), (10, 240), (230, 2), (120, 317)))   # the bar too
+def home(raw, d): return all(near(g.px(raw, x, y), d) for x, y in ((200, 100), (230, 100), (230, 240), (230, 2), (200, 317))) and shaded(raw)   # the bar too
+def shaded(raw): return all(sum(g.px(raw, 4, y)) > sum(g.px(raw, 200, y)) + 5 for y in (2, 100, 317))   # lighter on the left
 
 
 def used(s):                                           # the activity in use, from its state on the card (two copies, the last written)

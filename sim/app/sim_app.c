@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "ov_touch.h"
 #include "ov_beep.h"
 #include "ov_radar.h"
 #include "ov_notify.h"
@@ -548,6 +549,7 @@ static void pointer_cb(lv_indev_t *i, lv_indev_data_t *data)
     data->point.y = s_py;
     data->state = s_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     ov_beep_touch(s_down, s_px, s_py);
+    ov_touch_read(i, data->state == LV_INDEV_STATE_PRESSED);
 }
 
 /* no radio in the simulator: the rows are shown so the pages can be seen. The phone of command l; forgetting takes about 3 s */
@@ -677,6 +679,7 @@ int main(int argc, char **argv)
     lv_indev_t *in = lv_indev_create();
     lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(in, pointer_cb);
+    ov_touch_init(in);
     lv_obj_set_style_text_font(lv_layer_top(), ui_font(&lv_font_montserrat_14), 0);
     lv_obj_set_style_text_font(lv_screen_active(), ui_font(&lv_font_montserrat_14), 0);
 

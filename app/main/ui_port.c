@@ -9,6 +9,7 @@
  * buffers in internal DMA-capable RAM, partial render mode.
  */
 #include "ov_beep.h"
+#include "ov_touch.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -77,6 +78,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         data->state = LV_INDEV_STATE_PRESSED;
         data->point.x = s_last_x;
         data->point.y = s_last_y;
+        ov_touch_read(indev, true);
         return;
     }
     if (touch_read(&x, &y)) {
@@ -95,6 +97,7 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
     data->point.x = s_last_x;
     data->point.y = s_last_y;
+    ov_touch_read(indev, s_pressed);
     ov_beep_touch(s_pressed, s_last_x, s_last_y);
 }
 
@@ -181,6 +184,7 @@ esp_err_t ui_port_init(void)
         lv_indev_set_type(s_indev, LV_INDEV_TYPE_POINTER);
         lv_indev_set_read_cb(s_indev, touch_read_cb);
         lv_indev_set_display(s_indev, s_disp);
+        ov_touch_init(s_indev);
     }
 
     /* LVGL needs a fat stack; keep it in internal RAM (default). */

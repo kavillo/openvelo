@@ -18,7 +18,7 @@ The choices are: during a ride *Next page*, *Pause*, *Lap*; on Home *Start ride*
 
 These separate choices, the restart and the end-of-ride question during the hold came with version 0.4.0. *(tried indoors on a CC700 Pro, not yet on a real ride)*
 
-On the touch screen swipe sideways for pages and tap an icon to open it. If the device hangs, c606-oss reports that holding all three buttons for a few seconds hard-resets it (not tried by this project).
+On the touch screen swipe sideways for pages and tap an icon to open it. In a list that scrolls, a touch that moves up or down, or that stops the list while it still moves, does not open a row *(tried in the simulator only)*. If the device hangs, c606-oss reports that holding all three buttons for a few seconds hard-resets it (not tried by this project).
 
 ## Home and activities
 

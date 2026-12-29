@@ -31,7 +31,7 @@ up_srcs_test_map_zoom   := firmware/components/geo/src/map_zoom.c
 up_srcs_test_map_header := firmware/components/geo/src/map_header.c
 
 # make route-test  .ovroute generator, C reader and GPX fallback against each other, live climb replays (part of `make test`)
-.PHONY: models-fit-test cell-test theme-zone-test nav-test datapage-test climbprof-test routeprof-test zonebar-test graph-test elevcell-test turncell-test turn-page-test graph-page-test elevation-page-test laps-page-test keys-page-test backwards-page-test wholeroute-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test sensors-page-test radar-page-test home-page-test pause-settings-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test roads-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
+.PHONY: models-fit-test cell-test theme-zone-test nav-test datapage-test climbprof-test routeprof-test zonebar-test graph-test elevcell-test turncell-test turn-page-test graph-page-test elevation-page-test laps-page-test keys-page-test backwards-page-test wholeroute-page-test elev-page-test climbauto-page-test phone-page-test editor-page-test newver-page-test sensors-page-test radar-page-test home-page-test list-touch-test pause-settings-test first-run-page-test download-key-test receive-page-test phone-script-test mapdraw-test roads-test android-test elev-test fit-test fitread-test route-test size-test scan-test track-test perf-patch-check test sim check san policy gen gen-check tsan fw-build budget clean
 test: $(addprefix $(BUILD)/,$(TESTS) $(UP_TESTS)) route-test slot-test store-test climb-c-test climb-app-test towns-test townsign-test upload-test turns-test back-test router-test recover-test bikes-test sensors-test autobl-test actpages-test config-test first-store-test climbpage-test grid-test fieldfmt-test beep-test boot-test keys-test season-test logfiles-test climbauto-test eta-test hist-test ridden-test ride-time-test health-test trip-test tracklog-test clock-test totcache-test notify-test notify-wire-test blebond-test ancs-test ble-test conn-test net-test netkeep-test autosync-test newver-test agnss-test autosync-esp-test gps-aid-test utc-test radio-test size-test scan-test track-test elev-test fit-test fitread-test
 	@set -e; for t in $(TESTS) $(UP_TESTS); do $(BUILD)/$$t; done
 
@@ -389,6 +389,11 @@ graph-page-test:
 elevation-page-test:
 	sh sim/app/build.sh
 	python3 -B sim/app/elevation_page_test.py
+
+# a touch that scrolls or stops a list opens no row, in the firmware simulator (under a minute; needs the same as phone-page-test)
+list-touch-test:
+	sh sim/app/build.sh
+	python3 -B sim/app/list_touch_test.py
 
 # Home, the list of the activities, and that a ride keeps its activity, in the firmware simulator (under a minute; needs the same as phone-page-test)
 home-page-test:

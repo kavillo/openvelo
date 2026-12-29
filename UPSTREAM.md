@@ -78,6 +78,7 @@ same reason, for the saved copy of the GPS data (2026-12-23).
 - `ui_fonts.c`: the 12 px slot falls back to the 14 px Cyrillic font.
 - `ant.c`, `ant.h` (2026-12-27): `ant_connect_one_of()` for several paired sensors of a kind, which take turns on the one channel
   (`ov_sensrun.c`, ours). Not yet tried on a device: opening another sensor over a connected one, the shorter search time.
+- `ui_port.c` (2026-12-29): the touch readings also go to `ov_touch.c` (ours): a touch that moves or stops a list is no tap.
 - `ov_home.c` (2026-12-29): Home has the colour of the activity in use; a long press opens the list to choose another. The row of
   cards that was swiped is gone: resuming or saving a ride with a touch could select the first activity. Not yet tried on a device.
 - `ant.c` (2026-12-28): the pages of a bike radar go to `ov_radar.c` (ours, written from the ANT+ profile), and one a second is

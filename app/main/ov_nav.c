@@ -32,6 +32,7 @@
 #define LOOK_AHEAD_M 400.0f      /* a new search starts every 200 m, so this always reaches past the 200 m card */
 #define LOOK_SLACK_M 60.0f       /* a turn is found a little further than asked: it is kept */
 #define STRAIGHT_STEP_M 20.0f    /* roads count when within 12 m of the point: a smaller step than 24 m misses nothing */
+#define STRAIGHT_FINE_M 10.0f    /* at a junction that is no crossing yet: its other roads may come within reach a little further on */
 #define STRAIGHT_GAP_M 60.0f     /* one announcement per junction */
 #define STRAIGHT_CLEAR_M 30.0f   /* stay this far before a real turn */
 #define OFF_ROUTE_M  50.0f
@@ -180,8 +181,8 @@ static void keep_metres(void)
     portEXIT_CRITICAL(&s_mux);
 }
 
-/* First roundabout between from_m and to_m, or, up to straight_m, junction where the track goes on straight and the road
- * changes its name (or has four roads, if a name is missing): a "turn" of 0 degrees.
+/* First roundabout between from_m and to_m, or, up to straight_m, crossing or change of name where the track goes on
+ * straight (ov_arms_straight): a "turn" of 0 degrees.
  * Silent where the map has no roads. The map is read one point at a time, with a pause so the map page keeps drawing. */
 static bool find_on_way(float from_m, float to_m, float straight_m, const step_t *before, step_t *step, char *name)
 {
@@ -204,6 +205,7 @@ static bool find_on_way(float from_m, float to_m, float straight_m, const step_t
                 *step = step_of(&turn);
                 return true;
             }
+            if (!gap && m <= straight_m) next = m + STRAIGHT_FINE_M;
         }
         vTaskDelay(pdMS_TO_TICKS(10));
         if (before) keep_metres();

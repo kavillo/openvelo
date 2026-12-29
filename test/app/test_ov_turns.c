@@ -397,13 +397,35 @@ int main(void)
     float ne[] = { 0, 0 }, nn[] = { 0, 100 };
     ov_arms_way(&a, ne, nn, 2, "Via Nord", OV_WAY_ROAD);
     assert(a.n == 4 && ov_arms_straight(&a, 0, 0));     /* the road changes its name */
-    /* same name before and after: silent, even with four roads */
+    /* same name before and after: a crossing is told, a street on one side is not */
     ov_arms_t b = { 0 };
     float se[] = { 0, 0 }, sn[] = { -100, 0 };
     ov_arms_way(&b, se, sn, 2, "Via Dritta", OV_WAY_ROAD);
     ov_arms_way(&b, ne, nn, 2, "Via Dritta", OV_WAY_ROAD);
     ov_arms_way(&b, ce, cn, 2, "Via Laterale", OV_WAY_ROAD);
-    assert(b.n == 4 && !ov_arms_straight(&b, 0, 0));
+    assert(b.n == 4 && ov_arms_straight(&b, 0, 0) && ov_arms_straight(&b, 180, 180) && ov_arms_straight(&b, 90, 90));
+    for (int k = 0; k < 6; k++) {                       /* what is on the left and on the right */
+        static const struct { ov_way_t l, r; bool told; } k_side[] = {
+            { OV_WAY_ROAD, OV_WAY_ROAD, true }, { OV_WAY_ROAD, OV_WAY_SERVICE, false }, { OV_WAY_SERVICE, OV_WAY_SERVICE, false },
+            { OV_WAY_PATH, OV_WAY_ROAD, false }, { OV_WAY_PATH, OV_WAY_PATH, false }, { OV_WAY_FOOT, OV_WAY_ROAD, false } };
+        ov_arms_t s = { 0 };
+        ov_arms_way(&s, se, sn, 2, "Via Dritta", OV_WAY_ROAD);
+        ov_arms_way(&s, ne, nn, 2, "Via Dritta", OV_WAY_ROAD);
+        ov_arms_way(&s, (float[]){ -100, 0 }, (float[]){ 0, 0 }, 2, NULL, k_side[k].l);
+        ov_arms_way(&s, (float[]){ 0, 100 }, (float[]){ 0, 0 }, 2, NULL, k_side[k].r);
+        assert(s.n == 4 && ov_arms_straight(&s, 0, 0) == k_side[k].told);
+    }
+    /* two streets on the same side, or the other carriageway 10 m to the left and a street on the right: no crossing */
+    ov_arms_t s1 = { 0 }, s2 = { 0 };
+    ov_arms_way(&s1, se, sn, 2, "Via Dritta", OV_WAY_ROAD);
+    ov_arms_way(&s1, ne, nn, 2, "Via Dritta", OV_WAY_ROAD);
+    s2 = s1;
+    ov_arms_way(&s1, (float[]){ 0, 100 }, (float[]){ 0, 80 }, 2, NULL, OV_WAY_ROAD);
+    ov_arms_way(&s1, (float[]){ 0, 100 }, (float[]){ 0, -80 }, 2, NULL, OV_WAY_ROAD);
+    ov_arms_way(&s2, (float[]){ -10, -10 }, (float[]){ -100, 100 }, 2, "Via Dritta", OV_WAY_ROAD);
+    ov_arms_way(&s2, (float[]){ 0, 100 }, (float[]){ 0, 0 }, 2, NULL, OV_WAY_ROAD);
+    assert(s1.n == 4 && !ov_arms_straight(&s1, 0, 0) && !ov_arms_straight(&s2, 0, 0));
+    assert(ov_way_kind("highway=service", false) == OV_WAY_SERVICE);
     /* a name missing: three roads silent, four announce */
     ov_arms_t c = { 0 };
     ov_arms_way(&c, se, sn, 2, "Via Dritta", OV_WAY_ROAD);

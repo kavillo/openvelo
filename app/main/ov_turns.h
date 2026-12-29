@@ -32,8 +32,9 @@ bool ov_turn_same(const ov_turn_t *first, const ov_turn_t *next);
 bool ov_turn_at(const int32_t *x, const int32_t *y, const float *cum, size_t n, float m, ov_turn_t *turn,
                 float *px, float *py);
 
-/* What a way is for a rider: a road, a path (track, cycle path...), or only for walkers. The lowest wins. */
-typedef enum { OV_WAY_ROAD, OV_WAY_PATH, OV_WAY_FOOT } ov_way_t;
+/* What a way is for a rider: a road, a service road (driveway, car park: a road too, but it makes no crossing), a path
+ * (track, cycle path...), or only for walkers. The lowest wins. */
+typedef enum { OV_WAY_ROAD, OV_WAY_SERVICE, OV_WAY_PATH, OV_WAY_FOOT } ov_way_t;
 
 /* Directions in which roads leave the surroundings of a point: three or more
  * make a junction, two are only a bend. */
@@ -67,8 +68,9 @@ void ov_ways_add(ov_ways_t *w, const float *east, const float *north, size_t n, 
 /* After all the ways. */
 void ov_arms_join(ov_arms_t *a, const ov_ways_t *w);
 bool ov_arms_junction(const ov_arms_t *a);
-/* Announce "straight on" at a junction (three roads or more) when the road changes its name: `in` is the bearing
- * of arrival, `out` of departure. If a name is missing: only with four roads or more.
+/* Announce "straight on" (`in` is the bearing of arrival, `out` of departure) at a crossing, where roads leave on both
+ * sides, whatever the names; and at a junction (three roads or more) when the road changes its name. If a name is missing:
+ * only with four roads or more. A side street on one side only is silent.
  * Paths count only for who rides on one. Never when the road of arrival or of departure is not seen there, or is only
  * for walkers (a pavement beside the road). */
 bool ov_arms_straight(const ov_arms_t *a, float in, float out);
@@ -90,7 +92,7 @@ typedef struct {
     float east[OV_ROAD_PTS], north[OV_ROAD_PTS];
 } ov_roads_t;                                /* about 18 KB: PSRAM */
 typedef struct { float east, north, r; } ov_ring_t;   /* metres from the point */
-/* One way, in metres east / north of the point; only OV_WAY_ROAD is kept. Start with n = n_pts = 0. When
+/* One way, in metres east / north of the point; only roads are kept, service roads too. Start with n = n_pts = 0. When
  * they do not fit, the farthest are left out: then only the large rings are not found, and their turns are told as
  * without this. */
 void ov_roads_add(ov_roads_t *w, const float *east, const float *north, size_t n, ov_way_t kind);

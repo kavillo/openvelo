@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include "../../app/main/ov_nav.c"
 
-#define POINTS 700
+#define POINTS 900
 #define PX_M 6.6983f
 static int32_t rx[POINTS], ry[POINTS], rele[POINTS];   /* zoom 20 pixels at the equator */
 static float rcum[POINTS];
@@ -271,6 +271,19 @@ static void roundabouts(void)
     route_new(); go(0, 150); end = around(20, 90); go(90, 120);
     ride(0, end + 100);
     assert(cards == 1 && angle_is(card[0].angle, 90));
+
+    /* the same road all along: each crossing has its card, a side street has none; a turn just after a crossing is told too */
+    roads_n = 0;
+    street(0, -50, 0, 1000, "Dritta");
+    street(-90, 300, 90, 300, "Traversa");
+    street(0, 450, 90, 450, "Laterale");
+    street(-90, 600, 90, 600, "Seconda");
+    street(-90, 670, 90, 670, "Terza");
+    route_new(); go(0, 670); go(90, 80);
+    ride(0, 740);
+    assert(cards == 3 && angle_is(card[0].angle, 0) && angle_is(card[1].angle, 0) && angle_is(card[2].angle, 90));
+    assert(fabsf(card[0].at_m - 300) < 21 && fabsf(card[1].at_m - 600) < 21 && about(card[2].at_m, 670));
+    assert(!strcmp(card[0].name, "Dritta") && card[1].then_gap_m > 0 && !strcmp(card[2].name, "Terza"));
 
     /* the roads cannot be read: the turns are told one by one, exactly as before roundabouts were known (values of 501bcc8) */
     static const struct { int r, deg, out, cards; float at_m[4], angle[4], gap[4]; } k_old[] = {

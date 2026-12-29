@@ -10,6 +10,7 @@
 #define ARM_M      25.0f    /* arms are measured on this circle */
 #define SAME_ARM   25.0f
 #define NAME_ARM   35.0f
+#define SIDE_ARM   30.0f    /* a road this far from the way in and out leaves to a side: the other carriageway does not */
 #define JOINT_M    0.6f     /* two pieces of road that end this close are joined */
 #define JOINT_TURN 100.0f   /* sharper than this is not the same road going on */
 #define JOINTS     16       /* pieces followed at most */
@@ -120,7 +121,7 @@ ov_way_t ov_way_kind(const char *highway, bool bikes)
     if (strncmp(highway, "highway=", 8)) return OV_WAY_ROAD;
     for (size_t i = 0; i < sizeof k_paths / sizeof *k_paths; i++) if (!strcmp(highway + 8, k_paths[i])) return OV_WAY_PATH;
     for (size_t i = 0; i < sizeof k_foot / sizeof *k_foot; i++) if (!strcmp(highway + 8, k_foot[i])) return bikes ? OV_WAY_PATH : OV_WAY_FOOT;
-    return OV_WAY_ROAD;
+    return strcmp(highway + 8, "service") ? OV_WAY_ROAD : OV_WAY_SERVICE;
 }
 
 /* Metres from the point to the stretch between point i of the way and the next. */
@@ -256,12 +257,25 @@ static int arm_to(const ov_arms_t *a, float out)
     return arm;
 }
 
+/* Roads leave on both sides of the way in and out. */
+static bool crossed(const ov_arms_t *a, float in, float out)
+{
+    bool left = false, right = false;
+    for (int i = 0; i < a->n; i++) {
+        const float o = remainderf(a->bearing[i] - out, 360.0f), b = remainderf(a->bearing[i] - in - 180.0f, 360.0f);
+        if (a->kind[i] != OV_WAY_ROAD || fabsf(o) < SIDE_ARM || fabsf(b) < SIDE_ARM) continue;
+        *(o < 0 ? &left : &right) = true;
+    }
+    return left && right;
+}
+
 bool ov_arms_straight(const ov_arms_t *a, float in, float out)
 {
     int f = arm_to(a, in + 180.0f), t = arm_to(a, out), n = a->n;
     if (f < 0 || t < 0 || a->kind[f] == OV_WAY_FOOT || a->kind[t] == OV_WAY_FOOT) return false;
-    if (a->kind[f] == OV_WAY_ROAD && a->kind[t] == OV_WAY_ROAD) {    /* the paths that leave a road are no junction */
-        for (int i = 0; i < a->n; i++) n -= a->kind[i] != OV_WAY_ROAD;
+    if (crossed(a, in, out)) return true;
+    if (a->kind[f] <= OV_WAY_SERVICE && a->kind[t] <= OV_WAY_SERVICE) {    /* the paths that leave a road are no junction */
+        for (int i = 0; i < a->n; i++) n -= a->kind[i] > OV_WAY_SERVICE;
     }
     if (n < 3) return false;
     const char *from = a->name[f], *to = a->name[t];
@@ -299,7 +313,7 @@ static bool roads_closer(ov_roads_t *w)
 
 void ov_roads_add(ov_roads_t *w, const float *east, const float *north, size_t n, ov_way_t kind)
 {
-    if (kind != OV_WAY_ROAD) return;
+    if (kind > OV_WAY_SERVICE) return;
     if (!w->n) w->reach = OV_RING_REACH_M;
     for (size_t i = 0; i + 1 < n;) {
         if (stretch_m(east, north, i) >= w->reach) { i++; continue; }

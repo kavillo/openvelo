@@ -175,7 +175,7 @@ def paused(s, settings=False):
     s.cmd(v.RIDE)
     s.wait(25)
     s.cmd("v 0")
-    s.cmd(v.RIDE)                                      # paused by hand
+    g.pause(s)                                         # paused by hand
     s.wait(8)
     if settings:
         s.tap(120, 232)

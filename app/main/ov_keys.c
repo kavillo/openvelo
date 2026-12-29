@@ -22,7 +22,7 @@ ov_key_do_t ov_key_do(uint8_t key, ov_key_place_t place)
 void ov_keys_from_ride(const uint8_t ride[OV_KEY_COUNT], uint8_t home[OV_KEY_COUNT], uint8_t menu[OV_KEY_COUNT])
 {
     for (int k = 0; k < OV_KEY_COUNT; k++) {
-        bool start = ride[k] == KEYACT_PAUSE;
+        bool start = ride[k] == KEYACT_MENU;
         home[k] = start ? KEYHOME_START : k == OV_KEY_POWER ? KEYHOME_SCREEN_OFF : KEYHOME_NONE;
         menu[k] = k == OV_KEY_LEFT ? KEYMENU_BACK : start ? KEYMENU_START : k == OV_KEY_POWER ? KEYMENU_SCREEN_OFF : KEYMENU_NONE;
     }

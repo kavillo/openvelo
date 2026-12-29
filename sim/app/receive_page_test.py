@@ -40,7 +40,7 @@ def ride(s):                                           # a ride, stopped and pau
     s.cmd("v 0")
     s.cmd(RIDE)
     s.until("the ride", riding, 60)
-    s.cmd(RIDE)
+    g.pause(s)
     s.until("the pause page", paused, 30)
     s.press(63, 165)
     s.until("an empty list", lambda r: listing(r) and rows(r) == 0, 30)

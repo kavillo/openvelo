@@ -68,7 +68,7 @@ void config_defaults(app_cfg_t *c)
     c->sound_touch = 0;
     c->wheel_mm = 2105;
     c->key_act[0] = KEYACT_PAGE;
-    c->key_act[1] = KEYACT_PAUSE;
+    c->key_act[1] = KEYACT_MENU;
     c->key_act[2] = KEYACT_LAP;
     ov_keys_from_ride(c->key_act, c->key_home, c->key_menu);
     c->map_auto_zoom = 1;
@@ -231,7 +231,7 @@ void config_load(void)
         if (tmp.version < 22) { tmp.screen_off_5s = 12; tmp.autooff_min = 30; }
         if (tmp.version < 23) { tmp.rest_hr = 0; tmp.climb_off = 0; }
         if (tmp.version < 24) tmp.name[0] = 0;
-        if (tmp.version < 25) { tmp.key_act[0] = KEYACT_PAGE; tmp.key_act[1] = KEYACT_PAUSE; tmp.key_act[2] = KEYACT_LAP; }
+        if (tmp.version < 25) { tmp.key_act[0] = KEYACT_PAGE; tmp.key_act[1] = KEYACT_MENU; tmp.key_act[2] = KEYACT_LAP; }
         if (tmp.version < 20) { tmp.sound_keys = 1; tmp.sound_system = 1; }
         if (tmp.version < 27) { tmp.climb_page = 1; tmp.climb_warn_100m = CFG_CLIMB_WARN_DEF; }
         if (tmp.version < 28) {   /* UTC was only the old starting value */

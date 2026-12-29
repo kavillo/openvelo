@@ -22,12 +22,12 @@ void ov_pages_open_goal(void);        /* Allenamento: the goal of the ride */
 void ov_pages_open_first_run(void);   /* language, then the personal data */
 void ov_pages_open_control_center(void);   /* pulled down from the status bar */
 void ov_pages_toggle_control_center(void);   /* the same from a key: a second press closes it */
-bool ov_pages_pause_settings(void);   /* the settings are open over the pause page */
+bool ov_pages_pause_settings(void);   /* the settings are open over the menu of the ride */
 void ov_pages_open_settings(void);   /* Impostazioni: the list of the design canvas */
 void ov_pages_set_usb_cb(void (*cb)(void));   /* the USB disk page of Sistema */
 void ov_pages_set_backlight_cb(void (*cb)(void));   /* called after each brightness change */
 void ov_pages_open_diagnostics(void);   /* Settings > System > Diagnostics */
-void ov_pages_open_pause(void);   /* during a ride: resume, route, sensors, end */
+void ov_pages_open_pause(void);   /* the menu of a ride: pause or resume, route, sensors, end; it does not pause */
 /* While riding: true when a paired sensor that was live has gone away; `out` gets the title for the warning
  * ("Fascia cardio scollegata"). Not riding: forgets what was live. */
 bool ov_pages_sensor_lost(bool riding, char *out, unsigned n);

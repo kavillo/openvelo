@@ -119,7 +119,7 @@ def route(s):                                          # the whole route, then t
     s.shot_to("150m")
     a = colours(s.step())
     s.until("the road moved", lambda r: colours(r) != a and 28 <= dot(r) <= 36, 200)
-    s.cmd("k 2 0")                                     # pause: the menu covers the page
+    g.pause(s)                                         # the menu covers the page
     s.until("the menu of the pause", lambda r: e.blue(r, 20, 60, 262, 304) > 0.8)
 
 

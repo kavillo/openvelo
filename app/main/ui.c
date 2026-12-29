@@ -455,17 +455,22 @@ void ui_settings_closed(void)
 void ui_open_mini(void)
 {
     ui_lock();
-    if (ride_mode() != RIDE_IDLE) {
-        ride_hold();
-        ov_pages_open_pause();
-    }
+    if (ride_mode() != RIDE_IDLE) ov_pages_open_pause();
+    ui_unlock();
+}
+
+void ui_resume_ride(void)
+{
+    ui_lock();
+    ride_resume();
+    ov_pages_close_all();
     ui_unlock();
 }
 
 void ui_set_mode(ride_mode_t mode)
 {
     ui_lock();
-    if (mode != RIDE_PAUSED) ov_pages_close_all();   /* started, resumed or ended: the pause page goes */
+    if (mode == RIDE_IDLE || s_mode == RIDE_IDLE) ov_pages_close_all();   /* started or ended. An automatic pause comes and goes under the pages that are open */
     ov_bar_set_rec(mode == RIDE_RIDING ? 1 : mode == RIDE_PAUSED ? 2 : 0);
     if (mode != s_mode) ov_beep_alert(mode == RIDE_IDLE ? OV_TONE_END : s_mode == RIDE_IDLE ? OV_TONE_START : OV_TONE_PAUSE);   /* start, end; pause and resume are the same short tone */
     if ((mode == RIDE_RIDING && s_mode == RIDE_IDLE) || mode == RIDE_IDLE) mapview_recenter();   /* a dragged map does not outlive the ride */
@@ -521,7 +526,7 @@ static void popup_btn_cb(lv_event_t *e)
     }
     if (act == DA_OK) cb = s_popup_kind == UI_POPUP_POWER ? s_on_power_off : s_on_end_ride;
     else if (act == DA_DISCARD) cb = s_on_discard_ride;
-    else if (act == DA_RESUME) cb = ride_resume;
+    else if (act == DA_RESUME) cb = ui_resume_ride;
     else if (act == DA_RECOVER) cb = s_on_recover;
     else if (act == DA_DROP) cb = s_on_drop;
     else if (act == DA_RESTART) cb = s_on_restart;
@@ -1184,7 +1189,7 @@ static void strips_tick_cb(lv_timer_t *t)
     bool moving_in_pause = s_mode == RIDE_PAUSED && !ride_auto_paused() && g.valid && g.speed_kmh > 6.0f;
     move_s = moving_in_pause ? move_s + 1 : 0;
     if (s_mode != RIDE_PAUSED) move_asked = false;
-    /* not over the settings while the rider uses them: back on the pause page, or once the screen is left alone */
+    /* not over the settings while the rider uses them: back on the menu, or once the screen is left alone */
     bool busy = ov_pages_pause_settings() && lv_display_get_inactive_time(NULL) < 30000;
     if (move_s >= 3 && !move_asked && !s_popup && !busy) {
         /* once per pause: asking again after "Resta in pausa" would nag */
@@ -1193,7 +1198,7 @@ static void strips_tick_cb(lv_timer_t *t)
         show_popup(UI_POPUP_MOVING, "Movimento rilevato", "Riprendere la corsa?", b, 2);
     }
 
-    pause_card_update(s_mode == RIDE_PAUSED && ride_auto_paused());
+    pause_card_update(s_mode == RIDE_PAUSED && ride_auto_paused() && !ov_pages_active());   /* not over the menu */
 
     float left = 0, off = 0;
     bool on_route = riding && route_loaded() && route_remaining(&left, &off);

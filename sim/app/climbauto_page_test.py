@@ -62,7 +62,7 @@ def opened(s):                                         # from the second page, n
 def paused(s):                                         # stops in the climb, goes on: back to the page before at the end
     opened(s)
     s.cmd("v 0")
-    s.key(2)
+    g.pause(s)
     s.wait(20)
     s.shot_to("paused")
     s.key(2)
@@ -81,7 +81,7 @@ def aside(s):                                          # about 10 s off the rout
 def other_route(s):                                    # a route without climbs, chosen in the pause
     opened(s)
     s.cmd("v 0")
-    s.key(2)
+    g.pause(s)
     s.wait(20)
     s.tap(65, 186)                                     # Route
     s.tap(120, 185)                                    # the flat one, second in the list

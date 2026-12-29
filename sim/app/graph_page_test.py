@@ -88,7 +88,7 @@ def speed(s):                                          # a column every 10 secon
     ride(s)
     s.until("the second column, both blue", lambda r: len(columns(r)) == 2 and all(c[2] > 27 and c[0] < 8 for c in columns(r)), 200)
     s.shot_to("ride")
-    s.cmd("k 2 0")                                     # pause, longer than a column; its menu covers the page
+    g.pause(s)                                         # longer than a column; its menu covers the page
     s.until("the menu of the pause", lambda r: e.blue(r, 20, 60, 262, 304) > 0.8)
     s.wait(120)
     s.cmd("k 2 0")                                     # the ride goes on

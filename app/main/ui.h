@@ -61,9 +61,9 @@ bool ui_home_free(void);    /* Home is on the lit screen, no ride, nothing over 
 bool ui_turn_cell_visible(void);   /* the page on screen has a next turn cell, and no menu is over it */
 bool ui_map_visible(void);   /* the page on screen shows the map (a data page with a map cell) */
 void ui_settings_closed(void);   /* after settings changed (restore defaults, ...): rebuild the pages that depend on them */
-/* Mini menu of a ride (Home, routes, resume, stop): pauses, left key moves, right key selects.
- */
+/* The menu of a ride (pause or resume, routes, sensors, settings, end). The ride goes on under it. */
 void ui_open_mini(void);
+void ui_resume_ride(void);   /* the rider ends a pause: back to the page of the ride */
 bool ui_menu_key(uint8_t key, uint8_t evt);
 
 /* Touch: chip name for the status page; callbacks for the idle page's START

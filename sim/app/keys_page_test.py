@@ -75,7 +75,9 @@ def ride(s):
     assert not dimmed(s.k(RIGHT, DOWN)), "a second question for the same hold"
     s.k(RIGHT, UP)
     assert not dimmed(s.step()), "a question at the release"
-    s.k(RIGHT)                                         # pause
+    assert paused(s.k(RIGHT)), "no menu"
+    assert not paused(s.k(RIGHT)) and lit(s.step()), "the same key does not close the menu"
+    g.pause(s)
     assert dimmed(s.k(RIGHT, DOWN)), "no question from the pause page"
     s.k(RIGHT, UP)
     s.k(LEFT)
@@ -108,11 +110,11 @@ def choose(s):                                         # Settings > Buttons
     assert dimmed(s.k(LEFT)), "no control centre"
     assert lit(s.k(LEFT)), "a second press does not close the control centre"
     s.k(RIGHT)                                         # a ride
-    assert paused(s.k(RIGHT)), "no pause page"
+    assert paused(s.k(RIGHT)), "no menu of the ride"
     s.tap(177, 165)                                    # Sensors
-    s.tap(120, 283)                                    # Add sensor: two pages over the pause
+    s.tap(120, 283)                                    # Add sensor: two pages over the menu
     assert not paused(s.step())
-    assert paused(s.k(LEFT)), "go to Home does not stop at the pause page"
+    assert paused(s.k(LEFT)), "go to Home does not stop at the menu"
     s.k(RIGHT, DOWN)
     s.k(RIGHT, UP)
     s.k(RIGHT)                                         # the ride ends

@@ -59,7 +59,7 @@ void ov_keyflow(const ov_keyflow_ops_t *ops, uint8_t key, uint8_t evt)
             ui_hide_popup();
             if (popup == UI_POPUP_POWER && key == KEY_POWER) ops->power_off();
             if (popup == UI_POPUP_END_RIDE && key == KEY_RIDE) ops->end_ride();
-            if (popup == UI_POPUP_MOVING && key == KEY_RIDE) ride_resume();
+            if (popup == UI_POPUP_MOVING && key == KEY_RIDE) ui_resume_ride();
         }
         return;
     }
@@ -79,7 +79,7 @@ void ov_keyflow(const ov_keyflow_ops_t *ops, uint8_t key, uint8_t evt)
     /* roles may share a key (C706: lap = click on the power key), so no switch */
     ov_key_place_t place = ov_pages_active() ? OV_KEYS_MENU : ride_mode() == RIDE_IDLE ? OV_KEYS_HOME : OV_KEYS_RIDE;
     switch (ov_key_do(key, place)) {           /* set in Settings > Buttons; back and Home are done by ui_menu_key() */
-    case OV_DO_RIDE:                               /* start; during a ride: pause and mini menu */
+    case OV_DO_RIDE:                               /* start; during a ride: its menu */
         if (ride_mode() == RIDE_IDLE) {
             if (!ov_pages_active() && ops->start_clean) ops->start_clean();   /* from Home the key starts clean; from a page the route chosen there stays */
             ride_toggle();

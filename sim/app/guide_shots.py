@@ -42,6 +42,13 @@ def png(raw, path):
 HOME_X = SENSORS, ROUTES, TRAINING, HISTORY, SETTINGS = 29, 74, 120, 166, 211   # the five icons at the bottom of Home
 HOME_Y = 288
 
+def pause(s):                                          # the right key opens the menu of the ride, its lowest button pauses
+    s.cmd("k 2 0")
+    s.wait(8)
+    s.press(120, 283)
+    s.wait(5)
+
+
 class Sim:
     def __init__(self, out, route=None, prepared=True):
         self.out = out

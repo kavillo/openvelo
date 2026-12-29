@@ -11,10 +11,10 @@ The device has three buttons: **Left** and **Right** on the lower edge, **Power*
 | Button | Click during a ride | Click on Home | Click on other pages | Hold |
 |---|---|---|---|---|
 | Left | next page | nothing | back | |
-| Right | pause | start | start | end the ride |
+| Right | menu | start | start | end the ride |
 | Power | manual lap | screen off | screen off | power off or restart |
 
-The choices are: during a ride *Next page*, *Pause*, *Lap*; on Home *Start ride*, *Screen off*, *Control centre*; on the other pages *Back*, *Go to Home*, *Start ride*, *Screen off*; *No action* everywhere. The holds cannot be changed. Both ask first, and the question appears while you are still holding the button. With the screen off, the first touch or click only lights it again. *Screen off* does nothing while you are riding. On the pause page Right always resumes and the other two do nothing.
+The choices are: during a ride *Next page*, *Menu*, *Lap*; on Home *Start ride*, *Screen off*, *Control centre*; on the other pages *Back*, *Go to Home*, *Start ride*, *Screen off*; *No action* everywhere. The holds cannot be changed. Both ask first, and the question appears while you are still holding the button. With the screen off, the first touch or click only lights it again. *Screen off* does nothing while you are riding. Right also closes the menu of the ride. After you tap Pause there, Right always resumes and the other two do nothing.
 
 These separate choices, the restart and the end-of-ride question during the hold came with version 0.4.0. *(tried indoors on a CC700 Pro, not yet on a real ride)*
 
@@ -93,14 +93,14 @@ Wi-Fi networks are saved in Settings > Connections > Wi-Fi networks ("Add from p
 - **Bluetooth**: no icon = switched off; grey = on, no phone connected; dark (white at night) = phone connected.
 - **Wi-Fi**: no icon = switched off; grey = on, not connected; grey and barred = off for the ride, pauses included (it comes back when the ride ends); dark (white at night) = connected, with one to three arcs for the signal. Up to version 0.2.0 Wi-Fi connects only while a function needs it (maps, update, time, GPS help), so the icon is grey most of the time. From version 0.3.0, with the switch on and out of a ride, the device joins a saved network nearby by itself (not a hidden one) and stays connected; it turns Wi-Fi off when the ride starts and joins again when the ride ends. What this costs in battery is not measured yet. With "Get from phone" it lights up when the phone joins the device's network.
 
-## Control centre and pause menu
+## Control centre and ride menu
 
 - **Control centre**: tiles for lock, theme (day/night), sound mute (grey when all sounds are off) and power off or restart.
-- **Pause menu**: the name of the activity and the time of the ride at the top; under them route, sensors, lock, settings, and a tile to hide or show points of interest on the map *(not yet tried on the device)*.
+- **Ride menu** *(tried in the simulator only)*: the right button opens it during a ride. **The recording goes on**; the right or left button, or a tap on the arrow at the top, goes back to the ride. "Pause" at the bottom pauses the ride until you tap "Resume" or press the right button. An automatic pause still starts and ends by itself with the menu open; tap Pause to keep it. At the top are the name of the activity, the state (recording, auto pause, paused) and the time of the ride; under them end of the ride, route, sensors, lock, settings, and a tile to hide or show points of interest on the map *(not yet tried on the device)*.
 
 ## Settings
 
-**During a ride** *(tried in the simulator only)*: pause and tap the gear. The ride stays paused until you resume it. If you move meanwhile, "Resume the ride?" waits until you are back on the pause page, or until you have not touched the screen for 30 seconds. You can change the data pages and most settings. These wait for the end of the ride: deleting an activity or a bike, hiding the activity in use, Manage maps, Update the time, Connections (except Notifications) and System (except About and Diagnostics). The activity itself cannot be changed. The ride file keeps the activity name, the rider's data and the bike's weight and wheel size from the start of the ride.
+**During a ride** *(tried in the simulator only)*: press the right button and tap the gear. The ride goes on. If you paused it first, it stays paused until you resume it: if you move meanwhile, "Resume the ride?" waits until you are back on the menu, or until you have not touched the screen for 30 seconds. You can change the data pages and most settings. These wait for the end of the ride: deleting an activity or a bike, hiding the activity in use, Manage maps, Update the time, Connections (except Notifications) and System (except About and Diagnostics). The activity itself cannot be changed. The ride file keeps the activity name, the rider's data and the bike's weight and wheel size from the start of the ride.
 
 ![Settings](images/settings.png)
 

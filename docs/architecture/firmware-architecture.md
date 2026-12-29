@@ -306,10 +306,10 @@ flowchart LR
 stateDiagram-v2
     [*] --> Idle
     Idle --> Riding: start
-    Riding --> Paused: pause key
+    Riding --> Paused: Pause in the ride menu
     Riding --> AutoPaused: standing still
     AutoPaused --> Riding: moving again
-    AutoPaused --> Riding: resume key
+    AutoPaused --> Paused: Pause in the ride menu
     Paused --> Riding: resume key
     Riding --> Idle: end the ride
     Paused --> Idle: end the ride
@@ -320,7 +320,7 @@ stateDiagram-v2
     end note
 ```
 
-In the code there are three states (`RIDE_IDLE`, `RIDE_RIDING`, `RIDE_PAUSED`). The automatic pause is `RIDE_PAUSED` with a flag.
+In the code there are three states (`RIDE_IDLE`, `RIDE_RIDING`, `RIDE_PAUSED`). The automatic pause is `RIDE_PAUSED` with a flag. The menu of the ride opens over a ride that goes on; opening it does not change the state.
 
 While riding, `tracklog.c` writes one record a second to a FIT file, the standard format for sport activities. Every 10 records it forces the data onto the eMMC, so **a sudden power loss costs about 10 seconds of the ride**. The end of the ride adds the totals and the final check number.
 

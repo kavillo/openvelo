@@ -100,7 +100,7 @@ def backwards(s):                                      # from the flat after the
     s.until("the strip closed by a tap", lambda r: not strip(r), 20)
     s.cmd("v 0")                                       # still, or the pause asks "You are moving"
     still = time.monotonic()
-    s.key(2)                                           # pause and on again: the same wrong way, already closed
+    g.pause(s)                                         # pause and on again: the same wrong way, already closed
     s.wait(20)
     s.shot_to("pause")
     s.key(2)

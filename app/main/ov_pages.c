@@ -337,7 +337,10 @@ static void key_back(void)
     else if (!edit_deselect()) async_pop(NULL);   /* as the arrow: the page below shows what arrived meanwhile */
 }
 
-/* All the pages at once; with a ride paused, down to the pause page. One step back only in the first start, which cannot
+/* Paused by the rider: only the rider ends it. An automatic pause is not one. */
+static bool menu_held(void) { return ride_mode() == RIDE_PAUSED && !ride_auto_paused(); }
+
+/* All the pages at once; during a ride, down to its menu. One step back only in the first start, which cannot
  * be skipped, and over a map or an update being fetched, whose pages ask before stopping. */
 static void key_home(void)
 {
@@ -358,12 +361,16 @@ bool ov_pages_key(uint8_t key, uint8_t evt)
         return true;
     }
     if (!s_depth) return false;
-    if (s_depth == 1 && s_st[0].build == pause_build) {   /* paused: right key resumes, the others do nothing */
-        if (evt == KEY_EVT_CLICK && key == KEY_RIDE && !s_dlg) {
-            ride_resume();
-            ov_pages_close_all();
+    if (s_depth == 1 && s_st[0].build == pause_build) {
+        if (evt != KEY_EVT_CLICK) return key != KEY_RIDE;   /* a long hold still ends the ride */
+        if (s_dlg) return true;
+        if (menu_held()) {                                  /* paused by hand: right key resumes, the others do nothing */
+            if (key == KEY_RIDE) { ride_resume(); ov_pages_close_all(); }
+            return true;
         }
-        return key != KEY_RIDE || evt == KEY_EVT_CLICK;   /* a long hold still ends the ride */
+        ov_key_do_t d = ov_key_do(key, OV_KEYS_MENU);       /* the ride goes on: the key that opened the menu closes it, and so does "back" */
+        if (key == KEY_RIDE || ov_key_do(key, OV_KEYS_RIDE) == OV_DO_RIDE || d == OV_DO_BACK || d == OV_DO_HOME) ov_pages_close_all();
+        return true;
     }
     bool first = s_st[0].build == first_lang_build;
     if (first && (s_depth == 1 || key == KEY_RIDE)) return true;   /* first boot: nothing to go back to, no ride before it is done */
@@ -405,7 +412,7 @@ static lv_obj_t *title_info(lv_obj_t *root)
     return l;
 }
 
-/* Settings also open from the pause page: what would break the recording waits for the end of the ride. */
+/* Settings also open from the menu of the ride: what would break the recording waits for the end of the ride. */
 static bool in_ride(void) { return ride_mode() != RIDE_IDLE; }
 static bool ride_gate(void)   /* false, and says why, during a ride */
 {
@@ -3361,23 +3368,34 @@ void ov_pages_open_activity_fresh(int p)
     lv_async_call(act_check_async, NULL);
 }
 
-/* ---- pause page ---------------------------------------------------------------------- */
+/* ---- menu of the ride ----------------------------------------------------------------- */
+/* Opens over a ride that goes on. "Pausa" pauses it by hand: then the page stays until "Riprendi" or the end of the ride. */
 
 static lv_obj_t *s_pause_lbl;
+static bool s_menu_held;   /* the page was built for a ride paused by hand */
 
 static void pause_tick(void)
 {
     if (!s_pause_lbl) return;
+    if (menu_held() != s_menu_held) { rebuild_top(); return; }
     char t[24], b[48];
     field_value(FIELD_SESSION_TIME, t, sizeof t);
-    snprintf(b, sizeof b, ov_tr("In pausa · %s"), t);
+    snprintf(b, sizeof b, s_menu_held ? ov_tr("In pausa · %s") : ride_mode() == RIDE_PAUSED ? ov_tr("Pausa automatica · %s") : ov_tr("In registrazione · %s"), t);
     if (strcmp(lv_label_get_text(s_pause_lbl), b)) lv_label_set_text(s_pause_lbl, b);
 }
 
 static void pause_resume_async(void *u) { (void)u; ride_resume(); ov_pages_close_all(); }
 static void pause_resume_cb(lv_event_t *e) { (void)e; lv_async_call(pause_resume_async, NULL); }
 static void pause_route_async(void *u) { (void)u; push(routes_build, 2, NULL, routes_close); }
-static void pause_lock_cb(lv_event_t *e) { (void)e; ov_lock_set(true); }
+static void pause_lock_async(void *u)
+{
+    (void)u;
+    if (!menu_held()) ov_pages_close_all();   /* locked while riding: over the page of the ride */
+    ov_lock_set(true);
+}
+static void pause_lock_cb(lv_event_t *e) { (void)e; lv_async_call(pause_lock_async, NULL); }
+static void pause_hold_async(void *u) { (void)u; ride_hold(); if (s_depth) rebuild_top(); }
+static void pause_hold_cb(lv_event_t *e) { (void)e; lv_async_call(pause_hold_async, NULL); }
 static void pause_poi_async(void *u)
 {
     (void)u;
@@ -3426,6 +3444,7 @@ static void sens_open_cb(lv_event_t *e) { (void)e; lv_async_call(act_sens_async,
 static void pause_build(lv_obj_t *root, int arg)
 {
     (void)arg;
+    s_menu_held = menu_held();
     lv_obj_t *col = list_area(root, 0, PAGE_H);
     lv_obj_set_style_pad_top(col, 4, 0);
     lv_obj_t *head = plain(col);   /* the activity and, right under it, the state */
@@ -3442,7 +3461,15 @@ static void pause_build(lv_obj_t *root, int arg)
     lv_obj_set_style_text_align(s_pause_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(s_pause_lbl, "");
     pause_tick();
-    /* end sits at the top, away from the thumb; resume at the bottom */
+    if (!s_menu_held) {   /* the whole head goes back to the ride */
+        lv_obj_t *back = img(head, &ov_icon_back_22, theme_colors()->fg);
+        lv_obj_add_flag(back, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_align(back, LV_ALIGN_LEFT_MID, 4, 0);
+        lv_obj_add_flag(head, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(head, 4);
+        lv_obj_add_event_cb(head, back_cb, LV_EVENT_CLICKED, NULL);
+    }
+    /* end sits at the top, away from the thumb; pause and resume at the bottom */
     lv_obj_t *e = ov_button(col, B_SOFT, &ov_icon_stop_22, "Termina la corsa", BTN_H_MAIN, pause_end_cb, NULL);
     lv_obj_set_style_text_color(lv_obj_get_child(e, 1), theme_status(TS_RED), 0);
     lv_obj_set_style_image_recolor(lv_obj_get_child(e, 0), theme_status(TS_RED), 0);
@@ -3468,7 +3495,8 @@ static void pause_build(lv_obj_t *root, int arg)
         lv_obj_remove_flag(pt, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_image_recolor(lv_obj_get_child(pt, 0), theme_colors()->muted, 0);
     }
-    ov_button(col, B_MAIN, &ov_icon_play_22, "Riprendi", BTN_H_MAIN, pause_resume_cb, NULL);
+    if (s_menu_held) ov_button(col, B_MAIN, &ov_icon_play_22, "Riprendi", BTN_H_MAIN, pause_resume_cb, NULL);
+    else lv_image_set_scale(lv_obj_get_child(ov_button(col, B_SOFT, &ov_icon_pause_17, "Pausa", BTN_H_MAIN, pause_hold_cb, NULL), 0), 256 * 22 / 17);
     lv_obj_set_style_pad_bottom(col, 10, 0);
 }
 
@@ -3820,7 +3848,7 @@ typedef struct {
 } picker_t;
 
 /* the actions of the keys, by the value stored */
-#define KEYS_RIDE KEYACT_COUNT, {"Nessuna azione", "Cambia pagina", "Pausa", "Giro"}, {NULL}
+#define KEYS_RIDE KEYACT_COUNT, {"Nessuna azione", "Cambia pagina", "Menu", "Giro"}, {NULL}
 #define KEYS_HOME KEYHOME_COUNT, {"Nessuna azione", "Inizia corsa", "Spegni schermo", "Centro di controllo"}, {NULL}
 #define KEYS_MENU KEYMENU_COUNT, {"Nessuna azione", "Indietro", "Vai alla Home", "Inizia corsa", "Spegni schermo"}, {NULL}
 _Static_assert(KEYACT_COUNT == 4 && KEYHOME_COUNT == 4 && KEYMENU_COUNT == 5, "a name for every action");

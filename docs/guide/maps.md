@@ -51,7 +51,7 @@ Restart the device after adding or removing a map.
 
 Settings > Map has:
 - **Map layers**: choose what the map shows.
-- **Useful places**: which kinds of points appear. (Also a quick on/off tile in the pause menu.)
+- **Useful places**: which kinds of points appear. (Also a quick on/off tile in the ride menu.)
 - **Street names**, **Place names** and the **Town sign** (needs `.ovtowns`), **Rejoin**, **Directions**.
 - **Auto zoom**: brings the map back to the 100 m scale about a minute after you change it by hand.
 

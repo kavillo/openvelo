@@ -21,17 +21,17 @@ int main(void)
 {
     const uint8_t L = KEY_NEXT_PAGE, R = KEY_RIDE, P = KEY_POWER;
 
-    from(KEYACT_PAGE, KEYACT_PAUSE, KEYACT_LAP);   /* the defaults */
+    from(KEYACT_PAGE, KEYACT_MENU, KEYACT_LAP);   /* the defaults */
     assert(ov_key_do(L, OV_KEYS_RIDE) == OV_DO_PAGE && ov_key_do(R, OV_KEYS_RIDE) == OV_DO_RIDE && ov_key_do(P, OV_KEYS_RIDE) == OV_DO_LAP);
     assert(ov_key_do(L, OV_KEYS_HOME) == OV_DO_NONE && ov_key_do(R, OV_KEYS_HOME) == OV_DO_RIDE && ov_key_do(P, OV_KEYS_HOME) == OV_DO_SCREEN_OFF);
     assert(ov_key_do(L, OV_KEYS_MENU) == OV_DO_BACK && ov_key_do(R, OV_KEYS_MENU) == OV_DO_RIDE && ov_key_do(P, OV_KEYS_MENU) == OV_DO_SCREEN_OFF);
     assert(ov_key_do(7, OV_KEYS_HOME) == OV_DO_NONE && ov_key_do(KEY_NONE, OV_KEYS_RIDE) == OV_DO_NONE);
 
-    from(KEYACT_LAP, KEYACT_PAGE, KEYACT_PAUSE);   /* the pause on the power key: it starts the ride too */
+    from(KEYACT_LAP, KEYACT_PAGE, KEYACT_MENU);   /* the pause on the power key: it starts the ride too */
     assert(ov_key_do(R, OV_KEYS_HOME) == OV_DO_NONE && ov_key_do(P, OV_KEYS_HOME) == OV_DO_RIDE);
     assert(ov_key_do(L, OV_KEYS_MENU) == OV_DO_BACK && ov_key_do(R, OV_KEYS_MENU) == OV_DO_NONE && ov_key_do(P, OV_KEYS_MENU) == OV_DO_RIDE);
 
-    from(KEYACT_PAUSE, KEYACT_LAP, KEYACT_NONE);   /* on the left key: the other pages keep the way back */
+    from(KEYACT_MENU, KEYACT_LAP, KEYACT_NONE);   /* on the left key: the other pages keep the way back */
     assert(ov_key_do(L, OV_KEYS_HOME) == OV_DO_RIDE && ov_key_do(L, OV_KEYS_MENU) == OV_DO_BACK);
 
     s_cfg.key_home[OV_KEY_LEFT] = KEYHOME_CENTER;

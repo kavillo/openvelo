@@ -13,7 +13,7 @@ Thanks also to Vitalii Tomin (HighwayStar) and the contributors of [c606-oss](ht
 
 ### What this fork changes
 
-The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, and include later changes of the original project. *(simulator)* means: not yet confirmed on the device or on a real ride.
+The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, on top of the original code up to 28 December 2026. This list has only what this fork adds: the work of the original project is in its own [README](https://github.com/FAKKIUZ/openvelo#readme) and history. *(simulator)* means: not yet confirmed on the device or on a real ride.
 
 **Phone and notifications**
 
@@ -24,24 +24,18 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 
 **Navigation**
 
-- **Roundabouts** are announced as one turn, with the way out and its street *(simulator)*.
 - **Straight on**: a card also at crossings where the route goes straight and there are roads on both sides *(simulator)*.
-- **Fewer wrong or missing turns**: paths no longer count as junctions, and roads that the map cuts into pieces are followed *(simulator)*.
-- **Turn cards and zoom at turns** can be switched off for each activity.
+- **Turn cards and zoom at turns** can be switched off for each activity. The yellow card of the way back to the route then stays closed too.
 
 **Map**
 
 - **Whole route**: tap the map to see all of it. Zoom out to 5 km on the scale bar.
-- **Smoother movement**: the map follows you at every GPS position.
-- **Town signs** play a tone.
-- **More areas in the map list**: the rest of the contiguous United States, Australia and the Pacific islands.
 
 **Ride and data pages**
 
 - **Menu during a ride**: the right button opens a menu and the ride goes on. Pause is a button in the menu.
 - **Settings during a ride**: change the data pages and most settings without ending the ride.
 - **Elevation field**: the elevation of the route, or of the ride so far. Tap it to see all of it, 1 km or 150 m.
-- **Slope in the FIT file** is also recorded below 11 km/h, so on slow, steep climbs too.
 
 **Home, buttons and lists**
 
@@ -57,7 +51,6 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 
 **For developers**
 
-- **Technical log**: the device deletes the oldest file instead of stopping after 10.
 - **Simulator**: a new page, with made-up sensors, cars and phone notifications.
 - **[Firmware architecture](docs/architecture/firmware-architecture.md)**: a document with diagrams.
 

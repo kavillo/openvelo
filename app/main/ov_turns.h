@@ -21,6 +21,12 @@ typedef struct {
 bool ov_turn_next(const int32_t *x, const int32_t *y, const float *cum, size_t n,
                   float from_m, float to_m, ov_turn_t *turn);
 
+/* The next corner by itself in (from_m, to_m]: a point of the track where the direction changes by at least 45 degrees over
+ * OV_CORNER_M before and after it, the sharpest of those as close as that. Two corners that ov_turn_next takes for one
+ * are told apart. *at_m = its metres; false: none. */
+#define OV_CORNER_M 10.0f
+bool ov_corner_next(const int32_t *x, const int32_t *y, const float *cum, size_t n, float from_m, float to_m, float *at_m);
+
 /* `next`, found after `first`, is only the end of the same corner: a hairpin still bends the same way some metres on.
  * It ends in the direction in which `first` left. Two corners the opposite way, or a second one that turns the route
  * further, are two turns, however close. */
@@ -74,6 +80,8 @@ bool ov_arms_junction(const ov_arms_t *a);
  * Paths count only for who rides on one. Never when the road of arrival or of departure is not seen there, or is only
  * for walkers (a pavement beside the road). */
 bool ov_arms_straight(const ov_arms_t *a, float in, float out);
+/* The crossing of these: roads leave on both sides of the way in and out. */
+bool ov_arms_crossed(const ov_arms_t *a, float in, float out);
 /* Name of the road leaving towards `out`, "" if none or unnamed. */
 const char *ov_arms_name(const ov_arms_t *a, float out);
 

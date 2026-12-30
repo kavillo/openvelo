@@ -4,10 +4,12 @@
  *
  *   sim_app CARD_DIR TRACK.txt      CARD_DIR stands for the eMMC, TRACK.txt ("lat lon" lines) is ridden
  * Commands on stdin:  p X Y DOWN (pointer) | k KEY HOW (key_cmd) | v KMH (0 = stand still) | t 0|1 (night / day)
+ *                     m DRINK EAT MIN (reminders every so many minutes, 0 = off; the clock of the ride goes MIN minutes on)
  *                     h BPM W FTP (heart rate, power, 0 = no sensor; FTP of the profile)
  *                     y 0|1|2|3|4 (cars for the radar: none | a slow one | a fast one | three together | the radar fails / works again)
  *                     x NUM 0|1 (sensor NUM asleep / awake; 812 is a 1x12 shifter, 870 a heart rate strap, 440 a radar: always there, found by
  *                     a search; any other NUM is one more shifter, paired the first time) | e -1|1 (shift) | q (turn off and on)
+ *                     x 0|1 (the status bar with everything on, as wide as it gets; 0 = the same without Bluetooth)
  *                     s 0|1 (fake heart rate sensor off / on) | r (restart the track) | f (reply: 240*320*2 bytes of RGB565) */
 #include <dirent.h>
 #include <math.h>
@@ -40,6 +42,7 @@
 #include "gps.h"
 #include "health.h"
 #include "ov_hist.h"
+#include "ov_home.h"
 #include "l10n.h"
 #include "mapview.h"
 #include "ov_keyflow.h"
@@ -146,7 +149,8 @@ int xSemaphoreTake(SemaphoreHandle_t s, unsigned wait) { return !pthread_mutex_l
 int xSemaphoreGive(SemaphoreHandle_t s) { return !pthread_mutex_unlock(s); }
 
 /* ---- ESP-IDF and the hardware modules ------------------------------------- */
-int64_t esp_timer_get_time(void)
+static int64_t s_skip_us;   /* command m: only the clock of the firmware goes on, not LVGL and not the way ridden */
+static int64_t real_us(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -155,11 +159,13 @@ int64_t esp_timer_get_time(void)
     if (!t0) t0 = us - 1000000;
     return us - t0;
 }
+int64_t esp_timer_get_time(void) { return real_us() + s_skip_us; }
+static uint32_t tick_ms(void) { return (uint32_t)(real_us() / 1000); }
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 const char *esp_err_to_name(esp_err_t e) { return e == ESP_OK ? "ESP_OK" : "error"; }
 const esp_app_desc_t *esp_app_get_description(void)
 {
-    static const esp_app_desc_t d = { "0.4.0", "openvelo", __DATE__, __TIME__, "PC" };
+    static const esp_app_desc_t d = { "0.5.1", "openvelo", __DATE__, __TIME__, "PC" };
     return &d;
 }
 
@@ -584,7 +590,22 @@ static void command(char *line, lv_display_t *d)
     else if (line[0] == 't' && n == 1) { config_get()->theme_auto = 0; config_get()->theme = a ? THEME_LIGHT : THEME_DARK; theme_set(config_get()->theme); }
     else if (line[0] == 'd' && n == 2) route_from_phone(a, b);
     else if (line[0] == 'h' && n == 3) { s_bpm = a; s_watts = b; config_get()->ftp_w = c; }   /* h 150 220 250: heart rate, power (0 = no sensor), FTP */
+    else if (line[0] == 'm' && n == 3 && c >= 0) { if (a >= 0) config_get()->remind_min[0] = (uint8_t)a; if (b >= 0) config_get()->remind_min[1] = (uint8_t)b; s_skip_us += c * 60000000LL; ride_step(0); }   /* a new position at once: the last one is minutes old now */
     else if (line[0] == 'g' && n == 1) s_gps_off = a;
+    else if (line[0] == 'x' && n == 1) {
+        app_cfg_t *cfg = config_get();
+        uint32_t now = (uint32_t)time(NULL);
+        cfg->tz_min = 0;
+        int tz = 20 * 60 - (int)((now + config_tz_s(now)) / 60 % 1440);   /* 20:00: wide digits */
+        cfg->tz_min = (int16_t)(tz > 720 ? tz - 1440 : tz);
+        cfg->bt_on = a != 0;
+        ov_conn_wifi_up(-50);
+        ov_bar_apply();
+        ov_bar_set_lock(true);
+        ov_bar_set_rec(2);
+        ov_bar_set_temp(-1000);
+        ov_bar_set_battery(100);
+    }
     else if (line[0] == 'w' && n == 1) s_wifi_from_phone = a;
     else if (line[0] == 'l' && n >= 2) {   /* links: phone 0/1 (1 also pairs it), signal of the network in dBm (1 = no network), 1 = forgetting the phone fails, 2 = stored phone not readable */
         ov_conn_bt_link(a != 0);
@@ -692,7 +713,7 @@ int main(int argc, char **argv)
     s_ui = new_mutex();
     lv_init();
     ui_fonts_init();
-    lv_tick_set_cb(now_ms);
+    lv_tick_set_cb(tick_ms);
     lv_display_t *d = lv_display_create(W, H);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(d, s_buf, NULL, sizeof s_buf, LV_DISPLAY_RENDER_MODE_PARTIAL);
@@ -728,7 +749,7 @@ int main(int argc, char **argv)
     ui_boot_ready();
     ui_unlock();
 
-    uint32_t last = now_ms(), last_tick = 0;
+    uint32_t last = tick_ms(), last_tick = 0;
     char line[64];
     size_t len = 0;
     for (;;) {
@@ -743,7 +764,7 @@ int main(int argc, char **argv)
             if (p.revents & (POLLHUP | POLLERR) && !(p.revents & POLLIN)) return 0;
         }
         ui_lock();
-        uint32_t now = now_ms();
+        uint32_t now = tick_ms();
         if (now - last >= 1000) {   /* the receiver reports once a second */ ride_step((now - last) / 1000.0); last = now; }
         static bool sensors_started;        /* as the main loop of main.c: 8 s after the start */
         if (!sensors_started && now > 8000) { sensors_started = true; ov_sensrun_start(); }

@@ -13,7 +13,7 @@ Thanks also to Vitalii Tomin (HighwayStar) and the contributors of [c606-oss](ht
 
 ### What this fork changes
 
-The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, on top of the original code up to 28 December 2026. This list has only what this fork adds: the work of the original project is in its own [README](https://github.com/FAKKIUZ/openvelo#readme) and history. *(simulator)* means: not yet confirmed on the device or on a real ride. The pictures are of the simulator, with made-up rides, sensors and messages; map data © OpenStreetMap contributors.
+The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, and include the original code up to 30 December 2026 (0.5.1 and the changes just after it). This list has only what this fork adds: the work of the original project is in its own [README](https://github.com/FAKKIUZ/openvelo#readme) and history. *(simulator)* means: not yet confirmed on the device or on a real ride. The pictures are of the simulator, with made-up rides, sensors and messages; map data © OpenStreetMap contributors.
 
 **Phone and notifications**
 
@@ -29,7 +29,7 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 
 **Navigation**
 
-- **Straight on**: a card also at crossings where the route goes straight and there are roads on both sides *(simulator)*.
+- **Straight on**: a card also at crossings where the route goes straight and there are roads on both sides *(simulator)*. The original stays silent there when the road keeps its name; this fork tells every crossing.
 - **Turn cards and zoom at turns** can be switched off for each activity. The yellow card of the way back to the route then stays closed too.
 
 **Map**
@@ -175,7 +175,7 @@ This project is **not affiliated with GEOID, Magene or Onelap**. Use of third-pa
 
 ## Known limits
 
-OpenVelo 0.4.x is early software. Be aware of these before you install it:
+OpenVelo 0.5.x is early software. Be aware of these before you install it:
 
 - Tested on **one unit** and one install procedure. Other hardware revisions and original-firmware versions are untested ([compat](compat/compat.json) lists them as `untested`).
 - Several features have been tried only in the simulator, or only briefly on a device. Do not rely on any of them for something important.
@@ -183,7 +183,7 @@ OpenVelo 0.4.x is early software. Be aware of these before you install it:
 - English, Spanish, French, German, Czech and Russian texts are drafts and need review.
 - Sensors, power calibration and sound are not fully verified on a device. The device itself does not connect to Strava; the [iPhone app](#iphone-app-and-website) can send rides there.
 - Bluetooth is used for phone notifications and for the files of the iPhone app, not for sensors. It has been tried with one iPhone and one Android phone, not during a ride. The Android app is not in a store: Play Protect blocks its install until you turn it off for a moment.
-- Much of what is new in 0.4.0 has been tried only on a computer or indoors, not on a ride: turn cards for close turns, the wrong way warning, route colours, the new cells of the data pages.
+- Much of what is new in 0.4.0 and 0.5.0 has been tried only on a computer or indoors, not on a ride. From 0.4.0: turn cards for close turns, the wrong way warning, route colours, the new cells of the data pages. From 0.5.0: roundabouts, the map that moves at every position (its battery use has not been measured), the new calorie estimate, the gradient recorded on slow climbs.
 - Rejoin, the arrival popup and changing route during a ride have not been tried on the road yet.
 - Climb thresholds are provisional.
 - A power cut during a self-update has not been tested.

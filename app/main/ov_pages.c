@@ -2,6 +2,7 @@
  * Memory: one page at a time is built (the one below is hidden but kept); lists use plain LVGL objects,
  * no images except flash icons, one 1 s timer while a page is open. Routes are read only for the detail page. */
 #include <limits.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 #include "ov_mapfiles.h"
 #include "ov_autobl.h"
 #include "ov_goal.h"
+#include "ov_remind.h"
 #include "board.h"
 #include "ov_pages.h"
 #include "ui.h"
@@ -67,6 +69,7 @@
 #include "mapview.h"
 #include "ov_fit.h"
 #include "ov_elev.h"
+#include "ov_theme.h"
 #include "route.h"
 #include "ov_vroute.h"
 #include "sun.h"
@@ -188,6 +191,15 @@ static lv_obj_t *end_button(lv_obj_t *list, btn_kind_t kind, const lv_image_dsc_
     lv_obj_t *b = ov_button(list, kind, ic, text, BTN_H, cb, ud);
     lv_obj_set_style_margin_top(b, 10, 0);
     return b;
+}
+
+/* Sets the width of a button without icon; a text that does not fit gets the smaller letters. */
+static void button_width(lv_obj_t *b, int w)
+{
+    lv_obj_t *l = lv_obj_get_child(b, 0);
+    lv_obj_set_width(b, w);
+    lv_obj_update_layout(l);
+    if (lv_obj_get_width(l) > w - 2 * GAP_XS) lv_obj_set_style_text_font(l, ui_font(&lv_font_montserrat_14), 0);
 }
 
 /* A selection row: the current choice gets a dot where the chevron is, the others lose the chevron. */
@@ -1688,57 +1700,136 @@ void ov_pages_open_routes(void) { push(routes_build, 0, NULL, routes_close); }
 
 /* ---- the elevation chart under the map (detail of a route or of a ride) ---- */
 #define ELEV_COLS 100                  /* 2 px each */
-#define ELEV_H    72
+#define ELEV_TOP  20                   /* above the highest point: its label */
+#define ELEV_H    62                   /* of the drawing */
+#define ELEV_FOOT 20                   /* the distances */
+#define ELEV_BASE 4                    /* colour under the lowest point */
 #define ELEV_FLAT_CM 10000             /* the height stands for 100 m at least: a flat route looks flat */
-typedef struct { bool rev; int32_t ele[ELEV_COLS + 1]; } elev_t;
+typedef struct {
+    lv_obj_t *hi, *lo;                 /* labels of the highest and of the lowest point */
+    bool rev;
+    float col_m, lo_m;
+    int32_t ele[ELEV_COLS + 1];
+    uint8_t band[ELEV_COLS];           /* colour of the gradient, or OV_ELEV_PLAIN */
+    int16_t y[ELEV_COLS + 1];          /* the line, from the top of the drawing */
+} elev_t;
 static lv_obj_t *s_elev;               /* of the open route page, for "Percorri al contrario" */
 
+/* the colours first, one pixel at a time so that steep stretches have no steps, then the line over their edge */
 static void elev_draw_cb(lv_event_t *e)
 {
     const elev_t *p = lv_event_get_user_data(e);
     lv_layer_t *layer = lv_event_get_layer(e);
     lv_area_t a;
     lv_obj_get_coords(lv_event_get_current_target(e), &a);
-    int32_t lo = p->ele[0], hi = lo;
-    for (int i = 1; i <= ELEV_COLS; i++) {
-        if (p->ele[i] < lo) lo = p->ele[i];
-        if (p->ele[i] > hi) hi = p->ele[i];
-    }
-    int32_t span = hi - lo > ELEV_FLAT_CM ? hi - lo : ELEV_FLAT_CM, room = lv_area_get_height(&a) - 6;
+    const uint32_t *grade = (theme_current() == THEME_LIGHT ? &ov_palette_day : &ov_palette_night)->grade;
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
-    dsc.bg_color = theme_colors()->accent;
     for (int i = 0; i < ELEV_COLS; i++) {
-        int32_t l = p->ele[p->rev ? ELEV_COLS - i : i], r = p->ele[p->rev ? ELEV_COLS - i - 1 : i + 1];
-        int32_t yl = a.y2 - 3 - (int32_t)((int64_t)(l - lo) * room / span), yr = a.y2 - 3 - (int32_t)((int64_t)(r - lo) * room / span);
-        lv_area_t line = { a.x1 + 2 * i, LV_MIN(yl, yr) - 1, a.x1 + 2 * i + 1, LV_MAX(yl, yr) };
-        lv_area_t under = { line.x1, line.y2 + 1, line.x2, a.y2 };
-        dsc.bg_opa = LV_OPA_20;
-        lv_draw_rect(layer, &dsc, &under);
-        dsc.bg_opa = LV_OPA_COVER;
-        lv_draw_rect(layer, &dsc, &line);
+        dsc.bg_color = p->band[i] == OV_ELEV_PLAIN ? theme_colors()->line : lv_color_hex(grade[p->band[i]]);
+        for (int k = 0; k < 2; k++) {
+            int32_t x = a.x1 + 2 * i + k;
+            lv_area_t col = { x, a.y1 + (k ? (p->y[i] + p->y[i + 1]) / 2 : p->y[i]), x, a.y2 };
+            lv_draw_rect(layer, &dsc, &col);
+        }
+    }
+    lv_draw_line_dsc_t ln;
+    lv_draw_line_dsc_init(&ln);
+    ln.color = theme_colors()->fg;
+    ln.width = 2;
+    ln.round_start = ln.round_end = 1;
+    for (int i = 0; i < ELEV_COLS; i++) {
+        ln.p1.x = a.x1 + 2 * i;
+        ln.p1.y = a.y1 + p->y[i];
+        ln.p2.x = a.x1 + 2 * i + 2;
+        ln.p2.y = a.y1 + p->y[i + 1];
+        lv_draw_line(layer, &ln);
     }
 }
 
 static void elev_free_cb(lv_event_t *e) { lv_free(lv_event_get_user_data(e)); }
 
-/* Adds the chart to `list`; NULL (nothing added) for a track without elevations. */
-static lv_obj_t *elev_add(lv_obj_t *list, const route_info_t *info)
+static void elev_text(char *t, size_t n, float m)
+{
+    snprintf(t, n, "%.0f %s", rint(units_conv("m", m)) + 0.0, tr(units_label("m")));   /* + 0.0: -0.3 is "0", not "-0" */
+}
+
+/* Colours, line and labels from the elevations. The highest point has its label above it. The lowest too where the ground
+ * around is level enough to tell which point it is; else it goes to the top, on the side away from the other, as "min". */
+static void elev_place(elev_t *p)
+{
+    int32_t lo = p->ele[0], hi = lo;
+    int at_lo = 0, at_hi = 0;
+    for (int i = 1; i <= ELEV_COLS; i++) {
+        if (p->ele[i] < lo) { lo = p->ele[i]; at_lo = i; }
+        if (p->ele[i] > hi) { hi = p->ele[i]; at_hi = i; }
+    }
+    int32_t span = hi - lo > ELEV_FLAT_CM ? hi - lo : ELEV_FLAT_CM;
+    for (int i = 0; i <= ELEV_COLS; i++)
+        p->y[i] = (int16_t)(ELEV_H - 1 - ELEV_BASE - (int64_t)(p->ele[i] - lo) * (ELEV_H - 2 - ELEV_BASE) / span);
+    ov_elev_bands(p->ele, ELEV_COLS, p->col_m, p->band, ov_grade_band);
+
+    char v[24], t[40];
+    elev_text(v, sizeof v, p->lo_m);
+    lv_label_set_text(p->lo, v);
+    lv_obj_update_layout(p->hi);
+    int32_t left = PAD_H_S, wide = 2 * ELEV_COLS, h = lv_obj_get_height(p->hi), w = lv_obj_get_width(p->hi);
+    int32_t hx = LV_CLAMP(0, 2 * at_hi - w / 2, wide - w), hy = ELEV_TOP + p->y[at_hi] - 2 - h;
+    lv_obj_set_pos(p->hi, left + hx, hy);
+
+    int32_t lw = lv_obj_get_width(p->lo), lx = 0, top = -1;
+    for (int32_t x = LV_MAX(0, 2 * at_lo - lw); x <= LV_MIN(2 * at_lo, wide - lw); x += 2) {   /* over the point, where the ground is lowest */
+        int32_t y = p->y[at_lo];
+        for (int i = x / 2; i <= ELEV_COLS && 2 * i <= x + lw; i++) y = LV_MIN(y, p->y[i]);
+        if (y > top) { top = y; lx = x; }
+    }
+    int32_t ly = ELEV_TOP + top - 2 - h;
+    bool meet = lx < hx + w + GAP_XS && hx < lx + lw + GAP_XS && ly < hy + h && hy < ly + h;
+    if (p->y[at_lo] - top > 10 || meet) {
+        snprintf(t, sizeof t, ov_tr("min %s"), v);
+        lv_label_set_text(p->lo, t);
+        lv_obj_update_layout(p->lo);
+        lx = at_hi > ELEV_COLS / 2 ? 0 : wide - lv_obj_get_width(p->lo);
+        ly = ELEV_TOP - 2 - h;
+    }
+    lv_obj_set_pos(p->lo, left + lx, ly);
+}
+
+/* Adds the chart to `list`, with the length and the highest and lowest elevation that the page shows, in metres; NULL
+ * (nothing added) for a track without elevations. */
+static lv_obj_t *elev_add(lv_obj_t *list, const route_info_t *info, float len_m, float hi_m, float lo_m)
 {
     elev_t *p = lv_malloc_zeroed(sizeof *p);
     if (!p) return NULL;
     if (!info->has_ele || !ov_elev_columns(info->dist_m, info->ele, info->n, p->ele, ELEV_COLS)) { lv_free(p); return NULL; }
+    p->col_m = (info->dist_m[info->n - 1] - info->dist_m[0]) / ELEV_COLS;
+    p->lo_m = lo_m;
     lv_obj_t *box = plain(list);
-    lv_obj_set_size(box, LV_PCT(100), ELEV_H);
+    lv_obj_set_size(box, LV_PCT(100), ELEV_TOP + ELEV_H + ELEV_FOOT);
     lv_obj_add_style(box, &theme_st_panel, 0);
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(box, R_BOX, 0);
     lv_obj_t *g = plain(box);
-    lv_obj_set_size(g, 2 * ELEV_COLS, ELEV_H - 2 * GAP);
-    lv_obj_center(g);
+    lv_obj_set_size(g, 2 * ELEV_COLS, ELEV_H);
+    lv_obj_set_pos(g, PAD_H_S, ELEV_TOP);
     lv_obj_set_user_data(g, p);
     lv_obj_add_event_cb(g, elev_draw_cb, LV_EVENT_DRAW_MAIN, p);
     lv_obj_add_event_cb(g, elev_free_cb, LV_EVENT_DELETE, p);
+
+    char t[24];
+    elev_text(t, sizeof t, hi_m);
+    p->hi = lbl(box, &lv_font_montserrat_12, &theme_st_text);
+    lv_label_set_text(p->hi, t);
+    p->lo = lbl(box, &lv_font_montserrat_12, &theme_st_text);
+    for (int i = 0; i < 3; i++) {      /* start, middle, end */
+        lv_obj_t *l = lbl(box, &lv_font_montserrat_12, &theme_st_muted);
+        if (i == 0) snprintf(t, sizeof t, "0");
+        else if (i == 1) snprintf(t, sizeof t, "%.1f", units_conv("km", len_m / 2000.0));
+        else units_far(t, sizeof t, len_m, 1);
+        lv_label_set_text(l, t);
+        lv_obj_align(l, i == 0 ? LV_ALIGN_BOTTOM_LEFT : i == 1 ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_BOTTOM_RIGHT, (1 - i) * PAD_H_S, -2);
+    }
+    elev_place(p);
     return g;
 }
 
@@ -1761,7 +1852,14 @@ static size_t outline_thin(route_info_t *info)
 static void elev_reverse(lv_obj_t *g, bool rev)
 {
     elev_t *p = lv_obj_get_user_data(g);
+    if (p->rev == rev) return;
     p->rev = rev;
+    for (int i = 0, j = ELEV_COLS; i < j; i++, j--) {
+        int32_t v = p->ele[i];
+        p->ele[i] = p->ele[j];
+        p->ele[j] = v;
+    }
+    elev_place(p);
     lv_obj_invalidate(g);
 }
 
@@ -1840,7 +1938,7 @@ static void rcard_cell(lv_obj_t *row, const rcell_t *c, bool big)
     lv_obj_t *v = lbl(line, big ? &ov_font_num_22 : &lv_font_montserrat_18, &theme_st_text);
     lv_label_set_text(v, c->v);
     if (c->out) *c->out = v;
-    if (c->unit[0]) lv_label_set_text(lbl(line, &lv_font_montserrat_12, &theme_st_muted), c->unit);
+    if (c->unit[0]) lv_label_set_text(lbl(line, &lv_font_montserrat_12, &theme_st_muted), tr(c->unit));
     lv_label_set_text(lbl(col, &lv_font_montserrat_12, &theme_st_muted), c->label);
 }
 
@@ -2043,7 +2141,7 @@ static void route_detail_build(lv_obj_t *root, int idx)
         s_mk_first = marker(box, s_pts[0].x, s_pts[0].y, MK_START);
         s_mk_last = marker(box, s_pts[n - 1].x, s_pts[n - 1].y, MK_END);
         snap_start(box, ln, s_mk_first, s_mk_last, info.x20, info.y20, n);
-        s_elev = elev_add(list, &info);
+        s_elev = elev_add(list, &info, info.len_m, info.max_ele_m, info.min_ele_m);
         if (s_elev) lv_obj_move_to_index(lv_obj_get_parent(s_elev), lv_obj_get_index(box) + 1);   /* above the switch */
         rcell_t sum[2], ele[3];
         rc_num(&sum[0], "Distanza", units_label("km"), true, "%.1f", units_conv("km", info.len_m / 1000.0));
@@ -2574,7 +2672,8 @@ static void ride_build(lv_obj_t *root, int idx)
         lv_obj_t *mk_a = marker(box, s_pts[0].x, s_pts[0].y, MK_START);
         lv_obj_t *mk_b = marker(box, s_pts[n - 1].x, s_pts[n - 1].y, MK_END);
         snap_start(box, ln, mk_a, mk_b, s_ride.x20, s_ride.y20, n);
-        elev_add(list, &s_ride);
+        elev_add(list, &s_ride, f->distance_m >= 0 ? f->distance_m : s_ride.len_m,
+                 f->has_alt ? f->max_alt_m : s_ride.max_ele_m, f->has_alt ? f->min_alt_m : s_ride.min_ele_m);
     }
 
     if (ok) {
@@ -2628,8 +2727,8 @@ static void ride_build(lv_obj_t *root, int idx)
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     if (ok && s_ride.n >= 2)
-        lv_obj_set_width(ov_button(bar, B_MAIN, NULL, "Usa percorso", BTN_H, ride_route_cb, (void *)(intptr_t)idx), h->vendor ? 220 : 128);
-    if (!h->vendor) lv_obj_set_width(ov_button(bar, B_RED, NULL, "Elimina", BTN_H, ride_del_cb, (void *)(intptr_t)idx), ok && s_ride.n >= 2 ? 86 : 220);
+        button_width(ov_button(bar, B_MAIN, NULL, "Usa percorso", BTN_H, ride_route_cb, (void *)(intptr_t)idx), h->vendor ? 220 : 128);
+    if (!h->vendor) button_width(ov_button(bar, B_RED, NULL, "Elimina", BTN_H, ride_del_cb, (void *)(intptr_t)idx), ok && s_ride.n >= 2 ? 86 : 220);
 }
 
 static void ride_close(void)
@@ -3605,7 +3704,7 @@ static void note(lv_obj_t *parent, const char *text)
 }
 
 /* values with a stepper page ------------------------------------------------ */
-enum { ST_PAUSE_SPEED, ST_LAPS, ST_CLIMB_LEN, ST_CLIMB_GRAD, ST_WEIGHT, ST_HEIGHT, ST_BIRTH, ST_MAXHR, ST_LTHR, ST_FTP, ST_TZ, ST_AUTOLOCK, ST_SCREENOFF, ST_AUTOOFF, ST_RESTHR, ST_CLIMB_WARN, ST_GOAL_KM, ST_GOAL_MIN, ST_GOAL_ZONE, ST_CLIMB_GAIN };
+enum { ST_PAUSE_SPEED, ST_LAPS, ST_CLIMB_LEN, ST_CLIMB_GRAD, ST_WEIGHT, ST_HEIGHT, ST_BIRTH, ST_MAXHR, ST_LTHR, ST_FTP, ST_TZ, ST_AUTOLOCK, ST_SCREENOFF, ST_AUTOOFF, ST_RESTHR, ST_CLIMB_WARN, ST_GOAL_KM, ST_GOAL_MIN, ST_GOAL_ZONE, ST_CLIMB_GAIN, ST_DRINK, ST_EAT };
 
 typedef struct {
     const char *title;
@@ -3633,6 +3732,8 @@ static const stepper_t k_stepper[] = {
     [ST_GOAL_MIN] = {"Tempo", 5, 600, 5},
     [ST_GOAL_ZONE] = {"Zona cardio", 1, 5, 1},
     [ST_CLIMB_GAIN] = {"Dislivello min.", 0, CFG_CLIMB_GAIN_MAX, 1},
+    [ST_DRINK] = {"Bere", 0, CFG_REMIND_MAX_MIN, CFG_REMIND_STEP_MIN},
+    [ST_EAT] = {"Mangiare", 0, CFG_REMIND_MAX_MIN, CFG_REMIND_STEP_MIN},
 };
 
 /* id = ST_* | activity << 8; the activity values are read and written in the per-activity arrays */
@@ -3660,6 +3761,8 @@ static int st_get(int id)
     case ST_GOAL_KM: return c->goal_km;
     case ST_GOAL_MIN: return c->goal_min;
     case ST_GOAL_ZONE: return c->goal_zone;
+    case ST_DRINK: return c->remind_min[OV_REMIND_DRINK];
+    case ST_EAT: return c->remind_min[OV_REMIND_EAT];
     default: return c->climb_grad10;
     }
 }
@@ -3695,6 +3798,8 @@ static void st_set(int id, int v)
     case ST_GOAL_KM: c->goal_km = (uint16_t)v; break;
     case ST_GOAL_MIN: c->goal_min = (uint16_t)v; break;
     case ST_GOAL_ZONE: c->goal_zone = (uint8_t)v; break;
+    case ST_DRINK: c->remind_min[OV_REMIND_DRINK] = (uint8_t)v; break;
+    case ST_EAT: c->remind_min[OV_REMIND_EAT] = (uint8_t)v; break;
     default: c->climb_grad10 = (uint8_t)v; break;
     }
     config_save();
@@ -3722,6 +3827,11 @@ static void st_text(int id, int v, char *b, size_t n)
     case ST_AUTOOFF:
         if (v) snprintf(b, n, ov_tr("%d min"), v);
         else snprintf(b, n, "Mai");
+        break;
+    case ST_DRINK:
+    case ST_EAT:
+        if (v) snprintf(b, n, ov_tr("%d min"), v);
+        else snprintf(b, n, "Spento");
         break;
     case ST_AUTOLOCK:
         if (v) snprintf(b, n, "%d s", v);
@@ -4390,6 +4500,81 @@ static void page_open_cb(lv_event_t *e) { lv_async_call(pages_set_async_page, lv
 
 static void pages_copy_open_cb(lv_event_t *e);
 
+/* ---- order: every page with an arrow up and one down, a tap swaps it with its neighbour ---- */
+static int s_moved = -1;    /* the page moved last: yellow frame, so that the eye follows it */
+
+static void order_cb(lv_event_t *e)
+{
+    int ud = (int)(intptr_t)lv_event_get_user_data(e), from = ud >> 1, to = from + (ud & 1 ? 1 : -1);
+    if (to < 0 || to >= CFG_PAGES) return;
+    page_cfg_t t = *edit_page(from);
+    *edit_page(from) = *edit_page(to);
+    *edit_page(to) = t;
+    s_moved = to;
+    pages_changed_soon(0);
+    lv_async_call(async_rebuild, NULL);
+}
+
+static void order_key(lv_obj_t *row, int page, bool down)
+{
+    lv_obj_t *b = plain(row);
+    lv_obj_set_size(b, 42, LV_PCT(100));
+    lv_obj_t *i = img(b, &ov_icon_chev_17, theme_colors()->fg);
+    lv_image_set_rotation(i, down ? 900 : 2700);
+    lv_obj_center(i);
+    if (page == (down ? CFG_PAGES - 1 : 0)) {
+        lv_obj_set_style_opa(b, LV_OPA_40, 0);
+        return;
+    }
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, order_cb, LV_EVENT_CLICKED, (void *)(intptr_t)(page << 1 | down));
+    lv_obj_set_style_radius(b, R_ROW, 0);
+    lv_obj_set_style_bg_color(b, theme_colors()->line, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
+}
+
+static void order_build(lv_obj_t *root, int arg)
+{
+    (void)arg;
+    title_bar(root, "Riordina");
+    lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    lv_obj_set_style_pad_row(list, GAP_XS, 0);   /* all the pages in sight */
+    lv_obj_set_style_pad_top(list, GAP_XS, 0);
+    lv_obj_set_style_pad_bottom(list, 0, 0);
+    for (int i = 0; i < CFG_PAGES; i++) {
+        const page_cfg_t *p = edit_page(i);
+        char nb[24], fb[96], sub[128];
+        page_fields_text(p, fb, sizeof fb);
+        if (p->enabled) snprintf(sub, sizeof sub, "%s", fb);
+        else snprintf(sub, sizeof sub, "%s%s%s", ov_tr("Spenta"), fb[0] ? " \xC2\xB7 " : "", fb);
+        lv_obj_t *r = plain(list);
+        lv_obj_set_size(r, LV_PCT(100), ROW_H);
+        lv_obj_add_style(r, &theme_st_panel, 0);
+        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(r, R_ROW, 0);
+        lv_obj_set_style_pad_left(r, PAD_H, 0);
+        if (i == s_moved) {   /* an outline takes no room: the texts do not shift */
+            lv_obj_set_style_outline_width(r, 2, 0);
+            lv_obj_set_style_outline_color(r, theme_colors()->sel, 0);
+        }
+        flex_row(r, 0);
+        card_text(r, page_name(i, nb, sizeof nb), "", NULL);
+        row_as_is(r, 1, sub);
+        order_key(r, i, false);
+        order_key(r, i, true);
+    }
+}
+
+static void order_close(void)
+{
+    if (s_in_rebuild) return;
+    ov_pages_save_now();
+    page_closed();   /* the list below shows the new order */
+}
+
+static void order_open_async(void *u) { (void)u; s_moved = -1; push(order_build, 0, NULL, order_close); }
+static void order_open_cb(lv_event_t *e) { (void)e; lv_async_call(order_open_async, NULL); }
+
 static void pages_set_build(lv_obj_t *root, int arg)
 {
     (void)arg;
@@ -4406,6 +4591,7 @@ static void pages_set_build(lv_obj_t *root, int arg)
         lv_obj_t *r = val_row(list, page_name(i, nb, sizeof nb), sub, cells ? cnt : "", page_open_cb, (void *)(intptr_t)i);
         if (p->enabled) row_as_is(r, 1, fb);
     }
+    val_row(list, "Riordina", "Cambia l'ordine", "", order_open_cb, NULL);
     if (ov_profile_count() > 1) val_row(list, "Copia da...", "Da un'altra attivit\xC3\xA0", "", pages_copy_open_cb, NULL);
     info(root, "Le pagine dati valgono solo per questa attivit\xC3\xA0.");
 }
@@ -5746,6 +5932,16 @@ static void climb_set_build(lv_obj_t *root, int arg)
     info(root, "Avviso a: quanto prima della salita si apre la sua pagina, con un bip. Lunghezza, pendenza e dislivello scelgono quali salite contare.");
 }
 
+static void remind_set_build(lv_obj_t *root, int arg)
+{
+    (void)arg;
+    title_bar(root, "Promemoria");
+    lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    st_row(list, ST_DRINK);
+    st_row(list, ST_EAT);
+    info(root, "Ogni quanti minuti di corsa ricordarti di bere e di mangiare. Le pause non contano. Vicino a una svolta l'avviso aspetta.");
+}
+
 static void bar_item_cb(lv_event_t *e)
 {
     uint8_t bit = (uint8_t)(intptr_t)lv_event_get_user_data(e);
@@ -5760,7 +5956,7 @@ static void bar_set_build(lv_obj_t *root, int arg)
     (void)arg;
     static const struct { const char *name; uint8_t bit; } k[] = {
         { "Temperatura", BAR_HIDE_TEMP }, { "GPS", BAR_HIDE_GPS }, { "Sensori", BAR_HIDE_SENSORS },
-        { "% batteria", BAR_HIDE_BATPCT },
+        { "Numero batteria", BAR_HIDE_BATPCT },
     };
     title_bar(root, "Barra di stato");
     lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
@@ -6113,10 +6309,12 @@ static void act_set_async(void *u) { (void)u; push(act_set_build, 0, NULL, NULL)
 static void profile_async(void *u) { (void)u; push(profile_build, 0, NULL, NULL); }
 static void profile_cb(lv_event_t *e) { (void)e; lv_async_call(profile_async, NULL); }
 static void climb_set_async(void *u) { (void)u; push(climb_set_build, 0, NULL, NULL); }
+static void remind_set_async(void *u) { (void)u; push(remind_set_build, 0, NULL, NULL); }
 static void screen_set_async(void *u) { (void)u; push(screen_set_build, 0, screen_set_tick, screen_set_close); }
 static void bikes_async(void *u) { (void)u; push(bikes_build, 0, NULL, NULL); }
 static void act_set_cb(lv_event_t *e) { (void)e; lv_async_call(act_set_async, NULL); }
 static void climb_set_cb(lv_event_t *e) { (void)e; lv_async_call(climb_set_async, NULL); }
+static void remind_set_cb(lv_event_t *e) { (void)e; lv_async_call(remind_set_async, NULL); }
 static void screen_set_cb(lv_event_t *e) { (void)e; lv_async_call(screen_set_async, NULL); }
 static void bikes_cb(lv_event_t *e) { (void)e; lv_async_call(bikes_async, NULL); }
 
@@ -6438,6 +6636,7 @@ static void settings_build(lv_obj_t *root, int arg)
     nav_row(list, &ov_icon_bike_17, DISC_BIKE, "Bici", NULL, bikes_cb, NULL, NULL);
     nav_row(list, &ov_icon_map_17, DISC_MAP, "Mappa", NULL, map_set_cb, NULL, NULL);
     nav_row(list, &ov_icon_mount_17, DISC_CLIMB, "Salite", NULL, climb_set_cb, NULL, NULL);
+    nav_row(list, &ov_icon_note_17, DISC_REMIND, "Promemoria", NULL, remind_set_cb, NULL, NULL);
     nav_row(list, &ov_icon_brightness_17, DISC_SCREEN, "Schermo", NULL, screen_set_cb, NULL, NULL);
     nav_row(list, &ov_icon_speaker_17, DISC_AUDIO, "Suoni", NULL, sound_cb, NULL, NULL);
     nav_row(list, &ov_icon_globe_17, DISC_LANG, "Lingua e regione", NULL, lang_set_cb, NULL, NULL);

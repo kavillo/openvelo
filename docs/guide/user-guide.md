@@ -115,6 +115,8 @@ Bluetooth is off by default. Settings > Connections > Bluetooth turns it on.
 
 The phone and the device show the same 6-digit code when they pair. A device that cannot show the code is refused and does not replace your phone *(not yet tried on the device)*. The device remembers one phone at a time: a new one takes the place of the last.
 
+The iPhone app of this fork can also ask for the ride while it goes on, for live tracking: the device then sends it the position and the main numbers. Only the paired phone can ask, and tracking is switched on and off in the app. *(tried with one iPhone on a short test)*
+
 **Settings > Connections > Phone** shows the phone: Connected, Paired (known, but not connected now) or None. The row is there only while Bluetooth is on. "Not available" means that the device could not read the stored phone: restart it.
 
 To remove the phone:

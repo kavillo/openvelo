@@ -12,16 +12,23 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "ant.h"
+#include "gps.h"
 #include "l10n.h"
 #include "ov_blefile.h"
 #include "ov_files.h"
+#include "ov_live.h"
 #include "ov_net.h"
 #include "ov_store.h"
 #include "ov_upload_name.h"
 #include "ride.h"
+#include "stats.h"
+#include "tracklog.h"
+#include "trip.h"
 #include "ui.h"
 #include "ui_port.h"
 #include "usb_msc.h"
+#include "utc.h"
 
 /* 4aa76dcc-77af-48f5-96c3-fc9a83bb9041, then ...42 Info, ...43 Control, ...44 Data; little-endian byte order */
 #define FILES_UUID(last) BLE_UUID128_INIT(last, 0x90, 0xbb, 0x83, 0x9a, 0xfc, 0xc3, 0x96, 0xf5, 0x48, 0xaf, 0x77, 0xcc, 0x6d, 0xa7, 0x4a)
@@ -42,6 +49,7 @@ static uint16_t s_h_control, s_h_data;
 static volatile uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static atomic_uchar s_link;
 static atomic_bool s_hold, s_busy;
+static atomic_int s_live_ask = -1;   /* what the app has asked for, taken by the main loop; -1: nothing new, -2: the phone has gone */
 
 /* ---- what ov_files.c asks for ---- */
 
@@ -87,9 +95,62 @@ static const ov_files_io_t k_io = {
     .state = state, .routes_ready = routes_ready, .control = control, .data = data, .packet = packet, .fallback = fallback,
 };
 
-/* ---- the task ---- */
-
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+/* ---- the ride, while it goes on ---- */
+
+static int stat_now(stat_id_t id)
+{
+    stat_values_t v;
+    stats_get(id, &v);
+    return v.valid && v.live ? (int)(v.cur + 0.5f) : -1;
+}
+
+/* Only to a phone that has asked, which it can do only when paired with the code: the position is nobody else's business. */
+void ov_blefile_live_tick(void)
+{
+    static ov_live_clock_t clock;
+    static uint32_t start;
+    ride_mode_t mode = ride_mode();
+    ov_live_t l = { .state = mode == RIDE_IDLE ? OV_LIVE_IDLE : mode == RIDE_PAUSED ? OV_LIVE_PAUSED : OV_LIVE_RIDING };
+    utc_now(&l.now);
+    if (mode == RIDE_IDLE) start = 0;
+    else if (!start && l.now) start = l.now - stats_elapsed_ms() / 1000;
+    l.start = start;
+
+    int ask = atomic_exchange(&s_live_ask, -1);
+    if (ask == -2) clock = (ov_live_clock_t){ 0 };
+    else if (ask >= 0) ov_live_ask(&clock, (uint8_t)ask);
+    uint32_t now = now_ms();
+    if (!ov_live_due(&clock, l.state, now) || os_msys_num_free() <= SPARE_BUFS) return;   /* no room: at the next turn */
+
+    if (mode != RIDE_IDLE) {
+        gps_fix_t fix;
+        gps_get(&fix);
+        ant_sensors_t ant;
+        ant_get(&ant);
+        bool fresh = fix.valid && now - fix.last_rx_ms < 5000;
+        l.pos = fresh;
+        l.lat = fix.lat;
+        l.lon = fix.lon;
+        l.kmh = ant_live(ANT_DEV_SPEED, ANT_DEV_SPD_CAD) ? ant.speed_kmh : fresh ? fix.speed_kmh : 0;
+        stat_values_t alt;
+        stats_get(STAT_ALTITUDE, &alt);
+        l.has_alt = alt.valid && alt.live;
+        l.alt_m = alt.cur;
+        l.metres = trip_distance_m();
+        l.moving_s = stats_session_ms() / 1000;
+        l.ascent_m = tracklog_ascent_m();
+        l.hr = stat_now(STAT_HR);
+        l.power = stat_now(STAT_POWER);
+        l.cadence = stat_now(STAT_CADENCE);
+    }
+    uint8_t m[2 + OV_LIVE_SIZE] = { OV_LIVE_TELL, 0 };
+    ov_live_pack(m + 2, &l);
+    if (notify(s_h_control, m, sizeof m)) ov_live_sent(&clock, l.state, now);
+}
+
+/* ---- the task ---- */
 
 static void task(void *arg)
 {
@@ -104,7 +165,12 @@ static void task(void *arg)
             link = atomic_load(&s_link);
             ov_files_drop();
         }
-        if (n > 2 && m[1] == link) (m[0] == IS_DATA ? ov_files_on_data : ov_files_on_control)(m + 2, n - 2, now_ms());
+        bool live = n == 5 && m[1] == link && m[0] == IS_CONTROL && m[2] == OV_LIVE_ASK;   /* also in a ride, and beside a transfer */
+        if (live) {
+            const uint8_t yes[] = { OV_LIVE_ASK, m[3], 0 };
+            control(yes, sizeof yes);
+            atomic_store(&s_live_ask, m[4]);
+        } else if (n > 2 && m[1] == link) (m[0] == IS_DATA ? ov_files_on_data : ov_files_on_control)(m + 2, n - 2, now_ms());
         atomic_store(&s_busy, ov_files_active());
         again = ov_files_step(now_ms());
         bool busy = ov_files_active(), ended = atomic_exchange(&s_busy, busy) && !busy;
@@ -151,6 +217,7 @@ void ov_blefile_unlinked(void)
 {
     s_conn = BLE_HS_CONN_HANDLE_NONE;
     atomic_fetch_add(&s_link, 1);
+    atomic_store(&s_live_ask, -2);
 }
 
 static int read_info(struct os_mbuf *om)

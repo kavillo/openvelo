@@ -20,6 +20,7 @@ void ov_bt_forget(void) { ov_ble_forget(); }
 ov_bt_forget_t ov_bt_forget_state(void) { return ov_ble_forget_state(); }
 bool ov_bt_files_busy(void) { return ov_blefile_busy(); }
 void ov_bt_files_hold(bool on) { ov_blefile_hold(on); }
+void ov_bt_live_tick(void) { ov_blefile_live_tick(); }
 #else
 bool ov_bt_available(void) { return false; }
 void ov_bt_apply(void) {}
@@ -28,4 +29,5 @@ void ov_bt_forget(void) {}
 ov_bt_forget_t ov_bt_forget_state(void) { return OV_BT_FORGET_IDLE; }
 bool ov_bt_files_busy(void) { return false; }
 void ov_bt_files_hold(bool on) { (void)on; }
+void ov_bt_live_tick(void) {}
 #endif

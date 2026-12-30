@@ -383,6 +383,8 @@ The idle link closes when a ride starts. With this link the device can update th
 
 It is used for phone notifications. An iPhone uses Apple's own notification service (ANCS). An Android phone uses an app that writes to a service offered by the device. The pairing key is saved in `openvelo/ble/`. The notifications of the last 24 hours (`ov_notelog.c`) are kept in PSRAM and in `openvelo/cache/notifications.bin`, the chosen apps in `openvelo/config/notify-apps.txt`; both are written about 10 seconds after a change, and before power off.
 
+**The ride for the phone app** (`ov_live.c`, sent by `ov_blefile.c`). A paired phone can ask once per connection to be told how the ride goes: start, pause and end, and the position every few seconds if it wants. The main loop looks about once a second if there is something to tell. Nothing is sent to a phone that has not asked, and nothing is read from or written to the storage.
+
 ### ANT+
 
 The radio is in the nRF. The ESP32-S3 asks for a channel for each kind of sensor, at most 8, and receives the raw data. All decoding is in OpenVelo.

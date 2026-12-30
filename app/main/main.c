@@ -496,6 +496,7 @@ void app_main(void)
         if (ride_recording()) health_tick();   /* calories, time in zones */
         ov_hist_tick();                  /* average power, graphs */
         tracklog_tick();                 /* one FIT record per second while riding */
+        ov_bt_live_tick();               /* the phone app: how the ride goes */
 
         /* auto pause: wheel sensor speed if live, else GPS ground speed */
         {

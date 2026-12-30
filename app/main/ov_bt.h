@@ -8,6 +8,7 @@ bool ov_bt_available(void);   /* this firmware has a Bluetooth radio driver */
 void ov_bt_apply(void);       /* starts or stops the radio to match config bt_on, and off while the "In carica" screen is up (no-op without a driver) */
 
 bool ov_bt_files_busy(void);           /* the phone app is receiving a ride or sending a route */
+void ov_bt_live_tick(void);            /* main loop: how the ride goes, for a phone app that has asked */
 void ov_bt_files_hold(bool on);        /* before the card goes to the computer: ends that and refuses more until hold(false) */
 
 typedef enum { OV_BT_PHONE_NONE, OV_BT_PHONE_PAIRED, OV_BT_PHONE_LINKED, OV_BT_PHONE_UNKNOWN } ov_bt_phone_t;

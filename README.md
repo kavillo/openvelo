@@ -20,6 +20,7 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 - **Last 24 hours**: the device keeps the newest 50 notifications for a day, with the full text up to about 1000 characters from an iPhone. Swipe down from the top bar to open the list, also during a ride.
 - **Only chosen apps**: show and keep only the notifications of the apps you switch on, for example WhatsApp. Phone calls have their own switch.
 - **Files over Bluetooth**: a paired phone can copy the rides from the device and send routes to it. It is used by the [iPhone app](#iphone-app-and-website).
+- **The ride while it goes on**: a paired phone that asks for it is told when a ride starts, pauses and ends, and the position and the main numbers every few seconds. The iPhone app uses it for live tracking.
 - **Phone transfer over Wi-Fi**: an option keeps the same password every time. The web page has a new look, day and night, and shows the names in use.
 
 | Last 24 hours | One notification | Only chosen apps |
@@ -83,10 +84,12 @@ Two companion projects work with this fork. Their code is not public for now. **
 | **Rides** | copies them from the device over Bluetooth | shows the rides that the app sends: map, altitude profile, distance, time, climbing |
 | **Routes** | sends GPX files to the device over Bluetooth | upload a GPX file here; the app takes it and sends it to the device |
 | **Sharing** | sends a ride to Strava with your own Strava account; shares the FIT file | downloads the FIT and GPX files |
+| **Live tracking** | off until you switch it on; sends your position and numbers during a ride, also with the iPhone locked | shows the ride on a map while it goes on; a private link lets others follow without an account and stops when the ride ends |
+| **App closed** | iOS wakes it when the device connects or a ride ends: it gets the new rides, and sends new routes | |
 | **Runs on** | iPhone with iOS 17 or later | your own server, with Docker |
 | **Users** | one phone paired with the device | several, each with a name and password and their own rides and routes |
 
-The path is: device ↔ Bluetooth ↔ iPhone app ↔ Internet ↔ website. The device never talks to the website itself. The Bluetooth transfer does not run during a ride.
+The path is: device ↔ Bluetooth ↔ iPhone app ↔ Internet ↔ website. The device never talks to the website itself. Files are not copied during a ride. Live tracking needs the iPhone with you, with mobile data, and it is not a safety system.
 
 ### More details
 

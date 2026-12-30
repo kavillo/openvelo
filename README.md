@@ -13,7 +13,7 @@ Thanks also to Vitalii Tomin (HighwayStar) and the contributors of [c606-oss](ht
 
 ### What this fork changes
 
-The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, on top of the original code up to 28 December 2026. This list has only what this fork adds: the work of the original project is in its own [README](https://github.com/FAKKIUZ/openvelo#readme) and history. *(simulator)* means: not yet confirmed on the device or on a real ride.
+The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, on top of the original code up to 28 December 2026. This list has only what this fork adds: the work of the original project is in its own [README](https://github.com/FAKKIUZ/openvelo#readme) and history. *(simulator)* means: not yet confirmed on the device or on a real ride. The pictures are of the simulator, with made-up rides, sensors and messages; map data © OpenStreetMap contributors.
 
 **Phone and notifications**
 
@@ -21,6 +21,10 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 - **Only chosen apps**: show and keep only the notifications of the apps you switch on, for example WhatsApp. Phone calls have their own switch.
 - **Files over Bluetooth**: a paired phone can copy the rides from the device and send routes to it. It is used by the [iPhone app](#iphone-app-and-website).
 - **Phone transfer over Wi-Fi**: an option keeps the same password every time. The web page has a new look, day and night, and shows the names in use.
+
+| Last 24 hours | One notification | Only chosen apps |
+|:--:|:--:|:--:|
+| ![List of notifications](docs/guide/images/fork-notifications.png) | ![The whole text of a notification](docs/guide/images/fork-notification.png) | ![A switch for each app](docs/guide/images/fork-notification-apps.png) |
 
 **Navigation**
 
@@ -31,11 +35,19 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 
 - **Whole route**: tap the map to see all of it. Zoom out to 5 km on the scale bar.
 
+| Whole route |
+|:--:|
+| ![Map with the whole route](docs/guide/images/fork-whole-route.png) |
+
 **Ride and data pages**
 
 - **Menu during a ride**: the right button opens a menu and the ride goes on. Pause is a button in the menu.
 - **Settings during a ride**: change the data pages and most settings without ending the ride.
 - **Elevation field**: the elevation of the route, or of the ride so far. Tap it to see all of it, 1 km or 150 m.
+
+| Menu during a ride | Elevation: the route | Elevation: next 1 km |
+|:--:|:--:|:--:|
+| ![Menu, with the ride still recording](docs/guide/images/fork-ride-menu.png) | ![Elevation field with the whole route](docs/guide/images/fork-elevation-route.png) | ![Elevation field with the next kilometre](docs/guide/images/fork-elevation-1km.png) |
 
 **Home, buttons and lists**
 
@@ -43,11 +55,19 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 - **Go to the ride**: a new choice for the buttons. It closes all the open pages at once and shows the ride again *(simulator)*.
 - **Lists**: a touch that scrolls a list, or stops it, no longer opens a row by mistake.
 
+| Home | Choose an activity | Go to the ride |
+|:--:|:--:|:--:|
+| ![Home in the colour of the activity](docs/guide/images/home.png) | ![List of the activities](docs/guide/images/fork-activities.png) | ![The choices for a button](docs/guide/images/fork-buttons.png) |
+
 **Sensors**
 
 - **Activity from the sensors**: a sensor can suggest an activity when the device is turned on, for example one for each bike. When you choose an activity on Home, the device warns you if the sensors of another one are connected.
 - **Two sensors of the same kind**, such as the shifters of two bikes, can both be paired.
 - **Bike radar**: an ANT+ radar shows the cars behind on the edge of the ride pages, with a tone *(simulator; do not rely on it for your safety)*.
+
+| Sensors | Sensor settings | Sensor found | Bike radar |
+|:--:|:--:|:--:|:--:|
+| ![Two shifters, each with its activity](docs/guide/images/fork-sensors.png) | ![Settings of a sensor, with the suggested activity](docs/guide/images/fork-sensor.png) | ![Question: switch to Gravel?](docs/guide/images/fork-sensor-found.png) | ![Three cars on the right edge](docs/guide/images/fork-radar.png) |
 
 **For developers**
 

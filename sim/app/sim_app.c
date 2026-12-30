@@ -634,6 +634,16 @@ static void command(char *line, lv_display_t *d)
             now += (uint32_t)config_tz_s(now);
             ov_notify_make(&m, 1, "net.whatsapp.WhatsApp", "Gruppo Bici Bergamo", big);
             ui_notify_push(&m, "Gruppo Bici Bergamo", big, a == 10 ? 0 : now - (a == 11 ? 20 : 30) * 3600, a != 10);
+        } else if (a >= 13 && a <= 15) {   /* in English, for the pictures of the README: 40, 12 and 0 minutes ago */
+            static const char *const who[] = { "Bike group", "Anna", "Bike group" };
+            static const char *const what[] = { "Coffee stop at the lake after the climb. Who is in?", "See you at 9 at the bridge!",
+                "Change of plan for Sunday: we start at 7:30 from the car park by the river, not at 8. The first part is flat, then there is one long climb. "
+                "Bring two bottles, a spare tube and a light jacket, it is cold on the way down. We are back by 1 pm." };
+            uint32_t now = 0;
+            utc_now(&now);
+            now += (uint32_t)config_tz_s(now);
+            ov_notify_make(&m, 1, "net.whatsapp.WhatsApp", who[a - 13], what[a - 13]);
+            ui_notify_push(&m, who[a - 13], what[a - 13], now - (a == 13 ? 40 : a == 14 ? 12 : 0) * 60, true);
         } else if (a == 5) {   /* pairing code of a phone */
             ui_show_pair(123456, sim_pair_answer);
         } else if (a == 6) {   /* a ride question: a pairing code asked now is refused */

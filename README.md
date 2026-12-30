@@ -84,7 +84,7 @@ Two companion projects work with this fork. Their code is not public for now. **
 | **Rides** | copies them from the device over Bluetooth | shows the rides that the app sends: map, altitude profile, distance, time, climbing |
 | **Routes** | sends GPX files to the device over Bluetooth | upload a GPX file here; the app takes it and sends it to the device |
 | **Sharing** | sends a ride to Strava with your own Strava account; shares the FIT file | downloads the FIT and GPX files |
-| **Live tracking** | off until you switch it on; sends your position and numbers during a ride, also with the iPhone locked | shows the ride on a map while it goes on; a private link lets others follow without an account and stops when the ride ends |
+| **Live tracking** | off until you switch it on; sends your position and numbers during a ride, also with the iPhone locked | shows the ride on a map while it goes on, and for 24 hours after; a private link lets others follow that ride without an account |
 | **App closed** | iOS wakes it when the device connects or a ride ends: it gets the new rides, and sends new routes | |
 | **Runs on** | iPhone with iOS 17 or later | your own server, with Docker |
 | **Users** | one phone paired with the device | several, each with a name and password and their own rides and routes |

@@ -14,7 +14,7 @@ The device has three buttons: **Left** and **Right** on the lower edge, **Power*
 | Right | menu | start | start | end the ride |
 | Power | manual lap | screen off | screen off | power off or restart |
 
-The choices are: during a ride *Next page*, *Menu*, *Lap*; on Home *Start ride*, *Screen off*, *Control centre*; on the other pages *Back*, *Go to Home*, *Start ride*, *Screen off*; *No action* everywhere. The holds cannot be changed. Both ask first, and the question appears while you are still holding the button. With the screen off, the first touch or click only lights it again. *Screen off* does nothing while you are riding. Right also closes the menu of the ride. After you tap Pause there, Right always resumes and the other two do nothing.
+The choices are: during a ride *Next page*, *Menu*, *Lap*; on Home *Start ride*, *Screen off*, *Control centre*; on the other pages *Back*, *Go to Home*, *Start ride*, *Screen off*, *Go to the ride*; *No action* everywhere. *Go to the ride* closes every open page at once and shows the ride again; a ride you paused by hand stops at its menu, where you resume it, and with no ride it goes to Home *(tried in the simulator only)*. The holds cannot be changed. Both ask first, and the question appears while you are still holding the button. With the screen off, the first touch or click only lights it again. *Screen off* does nothing while you are riding. Right also closes the menu of the ride. After you tap Pause there, Right always resumes and the other two do nothing.
 
 These separate choices, the restart and the end-of-ride question during the hold came with version 0.4.0. *(tried indoors on a CC700 Pro, not yet on a real ride)*
 
@@ -124,7 +124,15 @@ To remove the phone:
 
 Only notifications stop: rides, sensors, maps and routes do not use this link. To use the phone again, pair it as the first time. If the device says "Failed, try again", the phone is still paired. The Phone page does not open during a ride, so do this before or after it. *(tried on the device with one iPhone and one Android phone)*
 
-A notification shows as a band at the bottom of the screen for 6 seconds; tap it to close it. The band shows the app name, the title and up to two lines of text; with an iPhone, from version 0.3.0, the app name is the one the iPhone gives, in the language of the phone; a call has a green frame. Settings > Connections > Notifications chooses: show, sound, title only. Messages are never saved: the text stays in memory only while it is shown. The pairing key is kept in `openvelo/ble/` on the device, so the phone reconnects after a restart. *(tested with one iPhone and, for pairing and the test notification only, one Android phone; not tested during a ride, and battery use is not measured.)* After the first time Bluetooth is turned on, it keeps about 39 KB of memory until the next restart, even when switched off.
+A notification shows as a band at the bottom of the screen for 6 seconds; tap it to close it. The band shows the app name, the title and up to two lines of text; with an iPhone, from version 0.3.0, the app name is the one the iPhone gives, in the language of the phone; a call has a green frame.
+
+**The last 24 hours.** Pull down the control center and tap **Notifications**, or open Settings > Connections > Notifications > Last 24 hours. The number is how many came since you last looked. Tap one to read all of it (up to about 1000 characters with an iPhone, 100 with Android). The device keeps the newest 50 and deletes each one after 24 hours; **Delete all** deletes them now. They survive a restart. When an iPhone connects again, notifications still in its Notification Center are added to the list, with no band and no sound.
+
+**Only some apps.** Settings > Connections > Notifications also chooses show, sound, title only, and **Only chosen apps**: then only the apps you switch on are shown and kept. WhatsApp is on from the start, phone calls have their own switch, any other app appears there, switched off, when it sends its first notification.
+
+The text is in `openvelo/cache/notifications.bin`, not encrypted: whoever connects the device to a computer can read it. *(the list and the chosen apps: tried in the simulator only)*
+
+ The pairing key is kept in `openvelo/ble/` on the device, so the phone reconnects after a restart. *(tested with one iPhone and, for pairing and the test notification only, one Android phone; not tested during a ride, and battery use is not measured.)* After the first time Bluetooth is turned on, it keeps about 39 KB of memory until the next restart, even when switched off.
 
 ## Updates
 

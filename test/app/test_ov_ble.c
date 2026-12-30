@@ -17,8 +17,9 @@ bool ov_store_dir(const char *d) { (void)d; return s_card; }
 size_t ov_slot_load(const char *a, const char *b, void *d, size_t n) { (void)a; (void)b; if (s_file_len > n) return 0; memcpy(d, s_file, s_file_len); return s_file_len; }
 bool ov_slot_save(const char *a, const char *b, const void *d, size_t n) { (void)a; (void)b; assert(n <= sizeof s_file); bool bad = s_fail_at && --s_fail_at == 0; if (bad && !s_late) { s_prev_len = 0; return false; } memcpy(s_prev, s_file, s_file_len); s_prev_len = s_file_len; memcpy(s_file, d, n); s_file_len = n; return !bad; }
 static int s_shown, s_named;
+static bool s_quiet;
 static char s_shown_name[OV_NOTIFY_APP_MAX];   /* of the last notification */
-void ui_notify_push(const ov_notify_t *n) { memcpy(s_shown_name, n->name, sizeof s_shown_name); s_shown++; }
+void ui_notify_push(const ov_notify_t *n, const char *t, const char *x, uint32_t at, bool quiet) { assert(!strcmp(t, "t") && !strcmp(x, "x") && at == 1798652701u); s_quiet = quiet; memcpy(s_shown_name, n->name, sizeof s_shown_name); s_shown++; }
 void ui_notify_app_name(const char *a, const char *n) { assert(!strcmp(a, "a") && !strcmp(n, "App")); s_named++; }
 size_t ov_notify_clean(char *d, size_t cap, const char *s, size_t max) { (void)max; return (size_t)snprintf(d, cap, "%s", s); }
 bool ui_notify_wire(const uint8_t *r, size_t n) { (void)r; (void)n; return true; }
@@ -177,16 +178,18 @@ static void pass(uint32_t ms)
     if (s_trust_timer.on && s_trust_timer.left <= ms) { s_trust_timer.on = false; s_trust_timer.ev.fn(&s_trust_timer.ev); settle(); }
     else if (s_trust_timer.on) s_trust_timer.left -= ms;
 }
-static void notified(uint8_t uid)
+static void notified_as(uint8_t uid, uint8_t flags)
 {
-    struct os_mbuf m = { .data = { 0, 0, 0, 0, uid }, .len = 8 };
+    struct os_mbuf m = { .data = { 0, flags, 0, 0, uid }, .len = 8 };
     gap_event(&(struct ble_gap_event){ .type = BLE_GAP_EVENT_NOTIFY_RX, .notify_rx = { &m, 20 } }, NULL);
 }
+static void notified(uint8_t uid) { notified_as(uid, 0); }
 static void notification(void) { notified(1); }
 static void wrote(uint16_t status) { s_wrote(1, &(struct ble_gatt_error){ status }, NULL, s_wrote_arg); }
-static void answer(uint8_t uid, int from, int to)   /* bytes from..to of the answer (17 in all) */
+static void answer(uint8_t uid, int from, int to)   /* bytes from..to of the answer (ANSWER in all) */
+#define ANSWER 35
 {
-    const uint8_t r[17] = { 0, uid, 0, 0, 0, 0, 1, 0, 'a', 1, 1, 0, 't', 3, 1, 0, 'x' };
+    const uint8_t r[ANSWER] = { 0, uid, 0, 0, 0, 0, 1, 0, 'a', 1, 1, 0, 't', 3, 1, 0, 'x', 5, 15, 0, '2', '0', '2', '6', '1', '2', '3', '0', 'T', '1', '7', '4', '5', '0', '1' };
     struct os_mbuf m = { .len = (uint16_t)(to - from) };
     memcpy(m.data, r + from, m.len);
     gap_event(&(struct ble_gap_event){ .type = BLE_GAP_EVENT_NOTIFY_RX, .notify_rx = { &m, 22 } }, NULL);
@@ -206,19 +209,24 @@ static void requests(void)
     notified(1); notified(2); notified(3); notified(4); notified(5);
     assert(s_attr_asked == asked + 1 && s_asked_uid == 1);
     wrote(0); answer(1, 0, 9); assert(s_shown == 0);
-    answer(1, 9, 17); assert(s_shown == 1 && s_asked_uid == 2);       /* the answer was not lost, the next one goes */
+    answer(1, 9, ANSWER); assert(s_shown == 1 && s_asked_uid == 2);       /* the answer was not lost, the next one goes */
     s_ancs_timer.ev.fn(&s_ancs_timer.ev); assert(s_asked_uid == 2);   /* the time of the first ended just as its answer came: not for this one */
     wrote(0xA2); assert(s_asked_uid == 3);                            /* gone from the phone */
     silence(); assert(s_asked_uid == 4);
-    answer(4, 0, 17); assert(s_shown == 2 && s_asked_uid == 4);
+    answer(4, 0, ANSWER); assert(s_shown == 2 && s_asked_uid == 4);
     wrote(0); assert(s_asked_uid == 5);
     void *old = s_wrote_arg;
     s_write_rc = BLE_HS_EBUSY; wrote(0xA2); notified(6); s_write_rc = 0;   /* not sent: nothing stays blocked */
-    assert(!s.ancs.busy && !s_ancs_timer.on);
+    assert(!s.ancs->busy && !s_ancs_timer.on);
     notified(7); assert(s_asked_uid == 7);
+    silence();
+    /* 9 and 10 were on the phone before it connected: only for the list, and after 11, which is new */
+    notified_as(9, ANCS_FLAG_PREEXIST); notified_as(10, ANCS_FLAG_PREEXIST); notified(11);
+    wrote(0); answer(9, 0, ANSWER); assert(s_shown == 3 && s_quiet && s_asked_uid == 11);
+    wrote(0); answer(11, 0, ANSWER); assert(s_shown == 4 && !s_quiet && s_asked_uid == 10);
     notified(8); leave();
-    assert(!s_ancs_timer.on && !s.ancs.busy && !s.ancs.count && s_attr_asked == asked + 6);
-    s_wrote_arg = old; wrote(7); assert(s_attr_asked == asked + 6);   /* results that come after the phone left */
+    assert(!s_ancs_timer.on && !s.ancs->busy && !s.ancs->count && s_attr_asked == asked + 9);
+    s_wrote_arg = old; wrote(7); assert(s_attr_asked == asked + 9);   /* results that come after the phone left */
 }
 
 /* the name of the app: asked after the notification is shown, once for each connection, only if the link takes the command */
@@ -228,16 +236,16 @@ static void names(void)
         join(1); restored(); s.h_ns = 20; s.h_ds = 22;
         int asked = s_attr_asked, shown = s_shown, came = s_named;
         s_mtu = 6;
-        notified(1); wrote(0); answer(1, 0, 17);
+        notified(1); wrote(0); answer(1, 0, ANSWER);
         assert(s_shown == shown + 1 && s_attr_asked == asked + 1);
         s_mtu = 185;
-        notified(2); wrote(0); answer(2, 0, 17);
+        notified(2); wrote(0); answer(2, 0, ANSWER);
         assert(s_shown == shown + 2 && s_attr_asked == asked + 3 && s_asked_uid == 'a');
         assert(!s_shown_name[0] && s_named == came);
         wrote(0); name_answer();
-        assert(s_named == came + 1 && !s.ancs.busy && !s_ancs_timer.on && s_shown == shown + 2);
-        notified(3); wrote(0); answer(3, 0, 17);
-        assert(s_shown == shown + 3 && !strcmp(s_shown_name, "App") && s_named == came + 1 && s_attr_asked == asked + 4 && !s.ancs.busy);
+        assert(s_named == came + 1 && !s.ancs->busy && !s_ancs_timer.on && s_shown == shown + 2);
+        notified(3); wrote(0); answer(3, 0, ANSWER);
+        assert(s_shown == shown + 3 && !strcmp(s_shown_name, "App") && s_named == came + 1 && s_attr_asked == asked + 4 && !s.ancs->busy);
         leave();
     }
 }

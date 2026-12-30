@@ -134,6 +134,7 @@ static void enter_usb_mode(void)
         return;
     }
     ov_bt_files_hold(true);
+    ui_notify_save_now();
     if (usb_msc_enter() == ESP_OK) {
         ui_show_usb_mode();
     } else {
@@ -150,6 +151,7 @@ static void power_off(void)
     bool ui_ok = ui_lock_for(1000);   /* a stuck screen must not keep the unit on */
     if (ui_ok) {
         ov_pages_save_now();
+        ui_notify_save_now();
         ui_unlock();
     }
     ov_beep_alert(OV_TONE_POWER_OFF);
@@ -183,6 +185,7 @@ static void restart_unit(void)
 {
     ESP_LOGI(TAG, "restart");
     ov_pages_save_now();
+    ui_notify_save_now();
     ui_show_restarting();   /* closing a download can take 2 s, with the screen still */
     ov_beep_alert(OV_TONE_POWER_OFF);
     vTaskDelay(pdMS_TO_TICKS(500));   /* as in power_off() */

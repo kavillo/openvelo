@@ -37,6 +37,7 @@ static void clean_cases(void)
     eq("a\xC2\xA0\xC2\xA0" "b", 40, "a b");                      /* no-break spaces */
 }
 
+static char big_in[600];
 static void cut_cases(void)
 {
     char out[16];
@@ -56,6 +57,11 @@ static void cut_cases(void)
     char one[1] = { 'x' };
     assert(ov_notify_clean(one, 1, "abc", 40) == 0 && one[0] == 0);
     assert(ov_notify_clean(NULL, 5, "abc", 5) == 0);
+    char lng[600];                                                  /* as long as the place: nothing is lost */
+    memset(big_in, 'a', 500); big_in[250] = '\n'; big_in[500] = 0;
+    assert(ov_notify_clean(lng, sizeof lng, big_in, 599) == 500 && lng[250] == ' ' && lng[499] == 'a');
+    ov_notify_clean(out, sizeof out, "0123456789\xE2\x80\xA6zz", 12);  /* cut inside a replacement */
+    assert(!strcmp(out, "012345678..."));
     char big[2000], o2[ OV_NOTIFY_TEXT_MAX ];
     memset(big, 'a', sizeof big - 1); big[sizeof big - 1] = 0;      /* input far longer than the work buffer */
     ov_notify_clean(o2, sizeof o2, big, OV_NOTIFY_TEXT_CH);

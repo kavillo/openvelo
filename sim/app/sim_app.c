@@ -604,7 +604,7 @@ static void command(char *line, lv_display_t *d)
             snprintf(m.app, sizeof m.app, "%s", app[a]);
             snprintf(m.title, sizeof m.title, "%s", title[a]);
             snprintf(m.text, sizeof m.text, "%s", text[a]);
-            ui_notify_push(&m);
+            ui_notify_push(&m, m.title, m.text, 0, false);
         } else if (a == 4) {   /* the record of the Android app (silent), through the same parser as the radio */
             const char *t = "Android", *x = "Messaggio dal telefono Android";
             uint8_t rec[96] = { 1, 1, 7, 0, 0, 0, OV_NOTIFY_F_SILENT, 2, 'a', 'n', (uint8_t)strlen(t) };
@@ -617,14 +617,23 @@ static void command(char *line, lv_display_t *d)
             snprintf(m.app, sizeof m.app, "com.apple.mobilephone");
             snprintf(m.title, sizeof m.title, "Marta");
             snprintf(m.text, sizeof m.text, "Chiamata in arrivo");
-            ui_notify_push(&m);
+            ui_notify_push(&m, m.title, m.text, 0, false);
         } else if (a == 8) {   /* an app whose name the iPhone has not said yet */
             snprintf(m.app, sizeof m.app, "com.apple.mobilecal");
             snprintf(m.title, sizeof m.title, "Riunione");
             snprintf(m.text, sizeof m.text, "Oggi alle 15");
-            ui_notify_push(&m);
+            ui_notify_push(&m, m.title, m.text, 0, false);
         } else if (a == 9) {
             ui_notify_app_name("com.apple.mobilecal", "Calendario");
+        } else if (a >= 10 && a <= 12) {   /* 10 a long message, 11 one from 20 hours ago that was on the phone before the link, 12 the same 30 hours ago */
+            static const char big[] = "Ciao a tutti! Per domenica propongo il giro del lago: partenza alle 7.30 dal parcheggio della piscina, circa 95 km con 900 metri di salita. "
+                "Prima sosta a Sarnico dopo 30 km, poi si sale verso i colli. Chi vuole pu\xC3\xB2 tornare prima, c'\xC3\xA8 una strada pi\xC3\xB9 corta dopo il ponte.\n\n"
+                "Portate acqua, una camera d'aria e la mantellina: danno pioggia dopo le 14. Fatemi sapere entro venerd\xC3\xAC sera chi viene, cos\xC3\xAC prenoto il pranzo.";
+            uint32_t now = 0;
+            utc_now(&now);
+            now += (uint32_t)config_tz_s(now);
+            ov_notify_make(&m, 1, "net.whatsapp.WhatsApp", "Gruppo Bici Bergamo", big);
+            ui_notify_push(&m, "Gruppo Bici Bergamo", big, a == 10 ? 0 : now - (a == 11 ? 20 : 30) * 3600, a != 10);
         } else if (a == 5) {   /* pairing code of a phone */
             ui_show_pair(123456, sim_pair_answer);
         } else if (a == 6) {   /* a ride question: a pairing code asked now is refused */

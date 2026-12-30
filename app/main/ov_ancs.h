@@ -2,17 +2,18 @@
  * (docs/NOTIFICHE.md). Pure C, no ESP code: host-tested.
  * The answers come in pieces on one channel and nothing in a piece says which request it belongs to, so there is one
  * request at a time; the others wait. A notification carries only the id of its app ("com.apple.mobilecal"): the name
- * ("Calendario", in the language of the phone) is asked once for each app, after the notifications. Nothing here logs or stores the text. Not thread-safe: one task uses it.
+ * ("Calendario", in the language of the phone) is asked once for each app, after the notifications. Nothing here logs or stores the text.
+ * What was already on the phone when it connected is `quiet`: asked after the new ones. Not thread-safe: one task uses it.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
-#define OV_ANCS_QUEUE     8     /* notifications waiting to be asked; a full queue drops the oldest */
-#define OV_ANCS_MAX_TITLE 40    /* bytes asked to the phone */
-#define OV_ANCS_MAX_MSG   100
-#define OV_ANCS_RX_MAX    320   /* header, app id of 155 bytes, title and text */
+#define OV_ANCS_QUEUE     32    /* notifications waiting to be asked; a full queue drops the oldest quiet one, or the oldest */
+#define OV_ANCS_MAX_TITLE 100   /* bytes asked to the phone */
+#define OV_ANCS_MAX_MSG   1000
+#define OV_ANCS_RX_MAX    1360  /* header, app id of 155 bytes, title, text and date */
 #define OV_ANCS_ID_MAX    156   /* bytes of an app id, with the final NUL */
 #define OV_ANCS_NAME_MAX  48    /* bytes of an app name, with the final NUL; a longer one is cut */
 #define OV_ANCS_NAMES     16    /* apps remembered; a new one takes the place of the oldest */
@@ -26,11 +27,12 @@ typedef struct {
 
 /* All zero is a valid empty state: with no `names` the names are not asked. */
 typedef struct {
-    uint32_t wait[OV_ANCS_QUEUE];
-    unsigned head, count;
+    struct { uint32_t uid; bool quiet; } wait[OV_ANCS_QUEUE];   /* oldest first */
+    unsigned count;
     bool busy;                  /* a request is out */
     bool written, answered;     /* the phone took the request; its answer is complete. Both: the request is over */
     uint32_t uid;               /* of the request that is out */
+    bool quiet;
     ov_ancs_name_t *names;      /* OV_ANCS_NAMES places, zeroed, given by the caller */
     ov_ancs_name_t *asking;     /* the request that is out is for this name; NULL: for the notification `uid` */
     unsigned oldest;            /* next place to use in `names` */
@@ -41,6 +43,8 @@ typedef struct {
 
 typedef struct {
     uint32_t uid;
+    bool quiet;                 /* it was on the phone before the link */
+    uint32_t at;                /* local time of the phone, in seconds; 0: not said */
     char app[OV_ANCS_ID_MAX];   /* the id */
     char name[OV_ANCS_NAME_MAX];   /* as the phone sent it, not cleaned; empty: not known (yet) */
     char title[OV_ANCS_MAX_TITLE + 8];
@@ -55,8 +59,8 @@ typedef enum {
 
 /* Forgets the requests and the names, wipes the answer (the phone left: the next one may speak another language). */
 void ov_ancs_reset(ov_ancs_t *a);
-/* A new notification to ask about. Already waiting: nothing changes. */
-void ov_ancs_add(ov_ancs_t *a, uint32_t uid);
+/* A notification to ask about. Already waiting: asked once. */
+void ov_ancs_add(ov_ancs_t *a, uint32_t uid, bool quiet);
 /* The next command for the Control Point; its tag is a->tag. Returns the length, 0 when there is nothing to send now.
  * `max`: longest write the link takes; the radio would cut a longer one, so that name waits. */
 size_t ov_ancs_next(ov_ancs_t *a, uint8_t cmd[OV_ANCS_CMD_MAX], size_t max);

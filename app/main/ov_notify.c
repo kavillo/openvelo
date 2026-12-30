@@ -4,8 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define WORK 400   /* cleaned text before the cut; the input is cut at WORK bytes */
-
 /* Strict UTF-8 decoder: returns the number of bytes used (>= 1); *cp = 0xFFFFFFFF for an invalid sequence. */
 static size_t decode(const unsigned char *s, size_t n, uint32_t *cp)
 {
@@ -50,55 +48,45 @@ size_t ov_notify_clean(char *dst, size_t cap, const char *src, size_t max_chars)
     if (!dst || !cap) return 0;
     dst[0] = 0;
     if (!src) return 0;
-    char work[WORK + 8];
-    size_t w = 0, chars = 0, n = strnlen(src, WORK);
-    bool pending = false, over = false, long_in = n == WORK && src[WORK];
     const unsigned char *s = (const unsigned char *)src;
+    size_t n = strlen(src), w = 0, chars = 0;
+    size_t lim_c = max_chars > 3 ? max_chars - 3 : 0, lim_b = cap > 4 ? cap - 4 : 0;
+    size_t keep = 0;   /* where the text is cut if it does not fit: on a character boundary, with room for "..." */
+    bool pending = false, over = false;
     for (size_t i = 0; i < n && !over;) {
         uint32_t cp;
         size_t used = decode(s + i, n - i, &cp);
-        const char *rep = NULL;
+        const char *rep = NULL, *out = NULL;
         int r = rule(cp, &rep);
-        const char *out = NULL;
-        size_t olen = 0, och = 0;
-        char one[4];
+        size_t olen = 0;
         if (r == 3) pending = w > 0;
-        else if (r == 1) {
-            if (cp < 0x80) { one[0] = (char)cp; olen = 1; } else { memcpy(one, s + i, used); olen = used; }
-            out = one; och = 1;
-        } else if (r == 2) { out = rep; olen = och = strlen(rep); }
-        if (out) {
-            size_t need = olen + (pending ? 1 : 0);
-            if (w + need > WORK) { over = true; break; }
-            if (pending) { work[w++] = ' '; chars++; pending = false; }
-            memcpy(work + w, out, olen);
-            w += olen; chars += och;
-        }
+        else if (r == 1) { out = src + i; olen = used; }
+        else if (r == 2) { out = rep; olen = strlen(rep); }
         i += used;
-    }
-    over = over || long_in;
-    work[w] = 0;
-    /* cut: characters and bytes, on a character boundary */
-    size_t keep = w;
-    if (over || chars > max_chars || w > cap - 1) {
-        size_t lim_c = max_chars > 3 ? max_chars - 3 : 0, lim_b = cap > 4 ? cap - 4 : 0;
-        size_t b = 0, c = 0;
-        while (b < w) {
-            size_t l = 1;
-            while (b + l < w && ((unsigned char)work[b + l] & 0xC0) == 0x80) l++;
-            if (c + 1 > lim_c || b + l > lim_b) break;
-            b += l; c++;
+        if (!out) continue;
+        if (pending) {
+            if (w + 1 > cap - 1 || chars + 1 > max_chars) { over = true; break; }
+            dst[w++] = ' ';
+            chars++;
+            pending = false;
+            if (chars <= lim_c && w <= lim_b) keep = w;
         }
-        while (b > 0 && work[b - 1] == ' ') b--;
-        keep = b;
-        memcpy(dst, work, keep);
-        if (cap > keep + 3) { memcpy(dst + keep, "...", 3); keep += 3; }
-        dst[keep] = 0;
-        return keep;
+        size_t step = r == 1 ? olen : 1;   /* a replacement is ASCII: one character for each byte */
+        for (size_t k = 0; k < olen; k += step) {
+            if (w + step > cap - 1 || chars + 1 > max_chars) { over = true; break; }
+            memcpy(dst + w, out + k, step);
+            w += step;
+            chars++;
+            if (chars <= lim_c && w <= lim_b) keep = w;
+        }
     }
-    memcpy(dst, work, keep);
-    dst[keep] = 0;
-    return keep;
+    if (over) {
+        while (keep > 0 && dst[keep - 1] == ' ') keep--;
+        w = keep;
+        if (cap > w + 3) { memcpy(dst + w, "...", 3); w += 3; }
+    }
+    memset(dst + w, 0, cap - w);   /* nothing of the rest stays */
+    return w;
 }
 
 bool ov_notify_make(ov_notify_t *n, uint32_t id, const char *app, const char *title, const char *text)

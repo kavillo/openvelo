@@ -16,13 +16,22 @@
 typedef int esp_err_t;
 static inline void vTaskDelay(int t) { (void)t; }
 static inline unsigned uxTaskGetStackHighWaterMark(void *t) { (void)t; return 0; }
-static inline void *heap_caps_calloc(size_t n, size_t size, unsigned c) { (void)c; static uint8_t mem[8192]; return n * size <= sizeof mem ? memset(mem, 0, n * size) : NULL; }   /* asked once */
+static inline void *heap_caps_calloc(size_t n, size_t size, unsigned c)   /* a few times, never given back */
+{
+    (void)c;
+    static _Alignas(16) uint8_t mem[16384];
+    static size_t used;
+    size = (n * size + 15) & ~(size_t)15;
+    if (size > sizeof mem - used) return NULL;
+    used += size;
+    return mem + used - size;
+}
 static inline size_t heap_caps_get_free_size(unsigned c) { (void)c; return 0; }
 static inline size_t heap_caps_get_minimum_free_size(unsigned c) { (void)c; return 0; }
 static inline size_t heap_caps_get_largest_free_block(unsigned c) { (void)c; return 0; }
 bool ov_store_ready(void);
 bool ov_store_dir(const char *dir);
-void ui_notify_push(const ov_notify_t *n);
+void ui_notify_push(const ov_notify_t *n, const char *title, const char *text, uint32_t at, bool quiet);
 void ui_notify_app_name(const char *app, const char *name);
 bool ui_notify_wire(const uint8_t *rec, size_t len);
 void ui_show_pair(uint32_t code, void (*answer)(bool match));

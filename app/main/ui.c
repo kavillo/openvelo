@@ -13,7 +13,10 @@
 #include "units.h"
 #include "ov_beep.h"
 #include "ov_notify.h"
+#include "ov_notelog.h"
 #include "ov_notify_wire.h"
+#include "ov_store.h"
+#include "ov_slot.h"
 #include "ov_bt.h"
 #include "ov_goal.h"
 #include "lvgl_compat.h"
@@ -999,7 +1002,7 @@ static void goal_line(void)
 }
 
 /* Phone notification: a band at the bottom (the warning strips are at the top, so they never compete), 6 s, a tap closes it.
- * One at a time; the next one comes 1 s later. The text lives only in the label and in the queue (ov_notify). */
+ * One at a time; the next one comes 1 s later. */
 #define NOTIF_MS 6000
 static lv_obj_t *s_notif;
 static uint32_t s_notif_until;
@@ -1037,6 +1040,91 @@ static const char *notif_app_name(const char *id, char *buf, size_t cap)
     if (buf[0] >= 'a' && buf[0] <= 'z') buf[0] = (char)(buf[0] - 'a' + 'A');
     return buf;
 }
+
+const char *ui_notify_app_label(const char *id, const char *name, char *buf, size_t cap) { return name[0] ? name : notif_app_name(id, buf, cap); }
+
+/* ---- what is kept: the list of the last 24 hours and the chosen apps, each in a file. Written a few seconds after a change,
+ * so that many notifications together make one write. */
+#define NOTELOG_PATH  OV_CACHE_DIR "/notifications.bin"
+#define NOTEAPPS_PATH OV_CONFIG_DIR "/notify-apps.txt"
+#define NOTIF_SAVE_MS 10000
+static ov_noteapps_t s_napps;
+static bool s_notif_loaded, s_napps_dirty;
+static uint32_t s_notelog_saved, s_notif_dirty_at;   /* the state in the file; since when there is something to write */
+static bool s_notif_dirty;
+
+static uint32_t notif_now(void)
+{
+    uint32_t t;
+    return utc_now(&t) ? (uint32_t)((int32_t)t + config_tz_s(t)) : 0;
+}
+
+/* The file or, when it is damaged, the one before it */
+static bool notif_read(const char *path, uint8_t *buf, size_t cap, bool (*take)(const uint8_t *, size_t))
+{
+    char old[96];
+    snprintf(old, sizeof old, "%s.old", path);
+    size_t n = ov_file_read(path, buf, cap);
+    if (n && take(buf, n)) return true;
+    n = ov_file_read(old, buf, cap);
+    return n && take(buf, n);
+}
+static bool take_apps(const uint8_t *p, size_t n) { return ov_noteapps_decode(&s_napps, (const char *)p, n); }
+
+static void notif_load(void)
+{
+    static bool ready;
+    if (!ready) {
+        ready = true;
+        ov_noteapps_default(&s_napps);
+        ov_notelog_init(heap_caps_calloc(OV_NOTELOG_MAX, sizeof(ov_note_t), MALLOC_CAP_SPIRAM));
+    }
+    if (s_notif_loaded || !ov_store_ready()) return;
+    uint8_t *buf = heap_caps_malloc(OV_NOTELOG_FILE_MAX, MALLOC_CAP_SPIRAM);
+    if (!buf) return;
+    s_notif_loaded = true;
+    bool fresh = ov_notelog_count() > 0;   /* came before the card was ready */
+    notif_read(NOTELOG_PATH, buf, OV_NOTELOG_FILE_MAX, ov_notelog_decode);
+    if (notif_read(NOTEAPPS_PATH, buf, OV_NOTEAPPS_FILE_MAX, take_apps)) s_napps_dirty = false;   /* the choice of the rider, before any app met since the start */
+    heap_caps_free(buf);
+    if (!fresh) s_notelog_saved = ov_notelog_rev();
+}
+
+void ui_notify_save_now(void)
+{
+    if (!s_notif_loaded || !ov_store_ready()) return;
+    if (ov_notelog_rev() != s_notelog_saved && !ov_notelog_count()) {   /* nothing left: no copy stays either */
+        remove(NOTELOG_PATH);
+        remove(NOTELOG_PATH ".old");
+        remove(NOTELOG_PATH ".new");
+        s_notelog_saved = ov_notelog_rev();
+    }
+    if (ov_notelog_rev() == s_notelog_saved && !s_napps_dirty) return;
+    uint8_t *buf = heap_caps_malloc(OV_NOTELOG_FILE_MAX, MALLOC_CAP_SPIRAM);
+    if (!buf) return;
+    if (ov_notelog_rev() != s_notelog_saved && ov_store_dir(OV_CACHE_DIR) &&
+        ov_file_replace(NOTELOG_PATH, buf, ov_notelog_encode(buf, OV_NOTELOG_FILE_MAX))) s_notelog_saved = ov_notelog_rev();
+    size_t n = s_napps_dirty ? ov_noteapps_encode(&s_napps, (char *)buf, OV_NOTEAPPS_FILE_MAX) : 0;
+    if (n && ov_store_dir(OV_CONFIG_DIR) && ov_file_replace(NOTEAPPS_PATH, buf, n)) s_napps_dirty = false;
+    heap_caps_free(buf);
+}
+
+/* every second, in the LVGL timer */
+static void notif_store_tick(void)
+{
+    static int wait;
+    if (!s_notif_loaded && wait-- <= 0) { wait = 10; notif_load(); }
+    ov_notelog_expire(notif_now());
+    bool dirty = ov_notelog_rev() != s_notelog_saved || s_napps_dirty;
+    if (dirty && !s_notif_dirty) s_notif_dirty_at = lv_tick_get();
+    s_notif_dirty = dirty;
+    if (!dirty || lv_tick_elaps(s_notif_dirty_at) < NOTIF_SAVE_MS) return;
+    ui_notify_save_now();
+    s_notif_dirty = false;   /* what could not be written waits its time again */
+}
+
+ov_noteapps_t *ui_noteapps(void) { notif_load(); return &s_napps; }
+void ui_noteapps_changed(void) { s_napps_dirty = true; }
 
 static bool notif_is_call(const ov_notify_t *n)
 {
@@ -1106,10 +1194,23 @@ static void notif_show(const ov_notify_t *n)
         ov_beep_alert(notif_is_call(n) ? OV_TONE_CALL : notif_is_message(n) ? OV_TONE_MESSAGE : OV_TONE_NOTICE);
 }
 
-void ui_notify_push(const ov_notify_t *n)
+/* Under the lock. Off, or the unit only looks off ("In carica"): nothing is kept. */
+static void notif_take(const ov_notify_t *n, const char *title, const char *text, uint32_t at, bool quiet)
+{
+    if (config_get()->notif_off || ui_charge_screen_active()) return;
+    notif_load();
+    bool changed;
+    bool ok = ov_noteapps_allow(&s_napps, n->app, n->name, notif_is_call(n), &changed);
+    if (changed) s_napps_dirty = true;
+    if (!ok) return;
+    ov_notelog_add(n, title, text, at, notif_now());
+    if (!quiet) ov_notify_push(n);
+}
+
+void ui_notify_push(const ov_notify_t *n, const char *title, const char *text, uint32_t at, bool quiet)
 {
     ui_lock();
-    if (!config_get()->notif_off && !ui_charge_screen_active()) ov_notify_push(n);   /* off, or the unit only looks off ("In carica"): nothing is kept */
+    notif_take(n, title, text, at, quiet);
     ui_unlock();
 }
 
@@ -1128,6 +1229,8 @@ void ui_notify_app_name(const char *app, const char *name)
     if (!id[0] || !nm[0]) return;   /* a name with no letter of our fonts: the one we make from the id stays */
     ui_lock();
     ov_notify_set_name(id, nm);
+    ov_notelog_set_name(id, nm);
+    if (ov_noteapps_set_name(ui_noteapps(), id, nm)) s_napps_dirty = true;
     if (s_notif_app && !strcmp(s_notif_id, id)) {
         memcpy(s_notif_name, nm, sizeof s_notif_name);
         lv_async_call(notif_name_async, NULL);
@@ -1138,8 +1241,13 @@ void ui_notify_app_name(const char *app, const char *name)
 bool ui_notify_wire(const uint8_t *rec, size_t len)
 {
     ui_lock();
-    /* off, or the unit only looks off ("In carica"): nothing is kept, as in ui_notify_push */
-    bool ok = !config_get()->notif_off && !ui_charge_screen_active() && ov_notify_wire_apply(rec, len);
+    ov_wire_msg_t m;
+    bool ok = !config_get()->notif_off && !ui_charge_screen_active() && ov_notify_wire_parse(rec, len, &m);
+    if (ok && m.op == OV_WIRE_OP_ADD) {
+        ov_notify_remove(m.n.id);
+        notif_take(&m.n, m.n.title, m.n.text, 0, false);
+    } else if (ok) ov_notify_wire_apply(rec, len);   /* taken back on the phone: the list keeps it */
+    memset(&m, 0, sizeof m);
     ui_unlock();
     return ok;
 }
@@ -1236,6 +1344,7 @@ static void strips_tick_cb(lv_timer_t *t)
     goal_line();
     strip_render();
     notif_tick();
+    notif_store_tick();
 
     /* the end of the route: ask once per lap, only after some riding in this ride (a loop starts where it ends) */
     if (s_mode == RIDE_IDLE) arrived_shown = false;

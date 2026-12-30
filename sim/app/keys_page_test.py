@@ -125,6 +125,46 @@ def choose(s):                                         # Settings > Buttons
     assert lit(s.k(LEFT)), "the control centre opens over the touch lock"
 
 
+def to_ride(s):                                        # Settings > Buttons: other pages, left key: Go to the ride
+    s.settings()
+    for _ in range(4):
+        s.drag(120, 280, 120, 60)
+    p.at_rest(s)
+    s.tap(120, 227)
+    for _ in range(3):
+        s.drag(120, 280, 120, 60)
+    p.at_rest(s)
+    s.tap(120, 157)
+    s.drag(120, 280, 120, 60)
+    p.at_rest(s)
+    s.tap(120, 280)                                    # the last choice
+    s.wait(5)
+    assert not title(s.k(LEFT)) and not riding(s.step()), "with no ride it does not go to Home"
+    s.cmd("v 18")                                      # standing still it would pause by itself
+    s.k(RIGHT)
+    s.wait(10)
+    bare = s.step()
+    assert riding(bare), "the ride did not start"
+    def back(raw): return riding(raw) and not paused(raw) and not dimmed(raw) and g.px(raw, 4, 50) == g.px(bare, 4, 50) and g.px(raw, 120, 316) == g.px(bare, 120, 316)
+    assert paused(s.k(RIGHT)), "no menu of the ride"
+    s.tap(177, 165)                                    # Sensors
+    s.tap(120, 283)                                    # Add sensor: two pages over the menu
+    assert not back(s.step())
+    assert back(s.k(LEFT)), "not back in the ride from two pages over its menu"
+    assert riding(s.step())
+    s.k(RIGHT)
+    assert back(s.k(LEFT)), "the menu of the ride does not close"
+    s.cmd("v 0")                                       # moving, it would ask to resume
+    g.pause(s)                                         # paused by hand: down to the menu, still paused
+    s.tap(177, 165)
+    assert not paused(s.step())
+    assert paused(s.k(LEFT)), "a ride paused by hand does not stop at its menu"
+    s.cmd("v 18")
+    s.k(RIGHT)
+    s.wait(10)
+    assert back(s.step()), "not riding again"
+
+
 def run(case, bad):
     s = Sim()
     try:
@@ -139,5 +179,5 @@ def run(case, bad):
 
 if __name__ == "__main__":
     bad = []
-    g.together(run, [(c,) for c in (home, menu, ride, restart, choose)], bad)
+    g.together(run, [(c,) for c in (home, menu, ride, restart, choose, to_ride)], bad)
     sys.exit("\n".join(bad) if bad else 0)

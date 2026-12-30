@@ -7,6 +7,7 @@
 #define ATTR_APP   0
 #define ATTR_TITLE 1
 #define ATTR_MSG   3
+#define ATTR_DATE  5
 #define ATTR_NAME  0   /* Display Name, of an app */
 
 enum { N_FREE, N_WANTED, N_KNOWN, N_NONE };   /* N_NONE: the phone did not say it, not asked again */
@@ -49,16 +50,29 @@ void ov_ancs_reset(ov_ancs_t *a)
     if (names) memset(names, 0, OV_ANCS_NAMES * sizeof *names);
 }
 
-void ov_ancs_add(ov_ancs_t *a, uint32_t uid)
+static void wait_drop(ov_ancs_t *a, unsigned i)
+{
+    a->count--;
+    memmove(&a->wait[i], &a->wait[i + 1], (a->count - i) * sizeof a->wait[0]);
+}
+
+/* The oldest that is quiet, or that is not; 0 with none */
+static unsigned wait_first(const ov_ancs_t *a, bool quiet)
+{
+    for (unsigned i = 0; i < a->count; i++) if (a->wait[i].quiet == quiet) return i;
+    return 0;
+}
+
+void ov_ancs_add(ov_ancs_t *a, uint32_t uid, bool quiet)
 {
     for (unsigned i = 0; i < a->count; i++)
-        if (a->wait[(a->head + i) % OV_ANCS_QUEUE] == uid) return;
-    if (a->count == OV_ANCS_QUEUE) {
-        a->head = (a->head + 1) % OV_ANCS_QUEUE;
-        a->count--;
-    }
-    a->wait[(a->head + a->count) % OV_ANCS_QUEUE] = uid;
-    a->count++;
+        if (a->wait[i].uid == uid) {
+            if (!quiet) a->wait[i].quiet = false;
+            return;
+        }
+    if (a->count == OV_ANCS_QUEUE) wait_drop(a, wait_first(a, true));
+    a->wait[a->count].uid = uid;
+    a->wait[a->count++].quiet = quiet;
 }
 
 /* The oldest name still to ask that fits in `max` */
@@ -75,9 +89,10 @@ size_t ov_ancs_next(ov_ancs_t *a, uint8_t cmd[OV_ANCS_CMD_MAX], size_t max)
 {
     if (a->busy) return 0;
     if (a->count) {
-        a->uid = a->wait[a->head];
-        a->head = (a->head + 1) % OV_ANCS_QUEUE;
-        a->count--;
+        unsigned i = wait_first(a, false);
+        a->uid = a->wait[i].uid;
+        a->quiet = a->wait[i].quiet;
+        wait_drop(a, i);
     } else if (!(a->asking = name_wanted(a, max))) return 0;
     a->busy = true;
     a->written = a->answered = false;
@@ -95,6 +110,7 @@ size_t ov_ancs_next(ov_ancs_t *a, uint8_t cmd[OV_ANCS_CMD_MAX], size_t max)
     cmd[n++] = ATTR_MSG;
     cmd[n++] = OV_ANCS_MAX_MSG & 0xff;
     cmd[n++] = OV_ANCS_MAX_MSG >> 8;
+    cmd[n++] = ATTR_DATE;
     return n;
 }
 
@@ -140,6 +156,24 @@ static void copy(char *dst, size_t cap, const uint8_t *p, size_t len)
     dst[m] = 0;
 }
 
+/* "20261230T174501" -> seconds; 0: not a date */
+static uint32_t date(const uint8_t *p, size_t len)
+{
+    unsigned v[6] = { 0 };
+    static const uint8_t digits[6] = { 4, 2, 2, 2, 2, 2 };
+    if (len != 15 || p[8] != 'T') return 0;
+    for (int i = 0, k = 0; i < 6; i++)
+        for (int d = 0; d < digits[i]; d++, k++) {
+            if (k == 8) k++;
+            if (p[k] < '0' || p[k] > '9') return 0;
+            v[i] = v[i] * 10 + (unsigned)(p[k] - '0');
+        }
+    if (v[0] < 2000 || v[0] > 2099 || v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31 || v[3] > 23 || v[4] > 59 || v[5] > 60) return 0;
+    unsigned y = v[0] - (v[1] <= 2), m = (v[1] + 9) % 12;   /* years from March: the leap day is the last */
+    uint32_t days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + v[2] - 1 - 719468;
+    return days * 86400u + v[3] * 3600 + v[4] * 60 + v[5];
+}
+
 /* OV_ANCS_NONE: more bytes are needed. `head` bytes come before the attributes. */
 static ov_ancs_got_t parse(ov_ancs_t *a, size_t head, ov_ancs_msg_t *out)
 {
@@ -155,14 +189,16 @@ static ov_ancs_got_t parse(ov_ancs_t *a, size_t head, ov_ancs_msg_t *out)
         memcpy(out->name, a->asking->name, sizeof out->name);
         return OV_ANCS_NAME;
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         if (!(p = attr(p, end, &id, &len))) return OV_ANCS_NONE;
         if (id == ATTR_APP) { copy(out->app, sizeof out->app, p, len); app_len = len; }
         else if (id == ATTR_TITLE) copy(out->title, sizeof out->title, p, len);
         else if (id == ATTR_MSG) copy(out->msg, sizeof out->msg, p, len);
+        else if (id == ATTR_DATE) out->at = date(p, len);
         p += len;
     }
     out->uid = a->uid;
+    out->quiet = a->quiet;
     const ov_ancs_name_t *n = name_of(a, out->app, app_len);
     if (n) memcpy(out->name, n->name, sizeof out->name);
     return OV_ANCS_NOTIF;

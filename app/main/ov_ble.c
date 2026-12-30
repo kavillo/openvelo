@@ -60,7 +60,8 @@ static struct {
     bool refused;           /* paired without the code (a device with no screen): its keys are not stored */
     bool repairing;         /* the stored phone pairs again: its old keys are out of RAM but still on eMMC until the new ones come */
     bool forgetting;        /* the rider deletes the pairing: the file is already empty, the keys in RAM go when the link is down */
-    ov_ancs_t ancs;         /* requests to the iPhone, used only in the host task */
+    ov_ancs_t *ancs;        /* requests to the iPhone, used only in the host task; in PSRAM with the answer */
+    ov_ancs_msg_t *msg;
     uint32_t n_seen;
     uint16_t pair_conn;     /* connection waiting for the answer to the pairing code */
 } s = { .conn = BLE_HS_CONN_HANDLE_NONE };
@@ -210,7 +211,7 @@ static int on_write(uint16_t conn, const struct ble_gatt_error *err, struct ble_
 {
     (void)conn; (void)attr;
     if (err->status) ESP_LOGW(TAG, "write status %d", err->status);
-    ov_ancs_written(&s.ancs, (uint32_t)(uintptr_t)arg, err->status == 0);
+    ov_ancs_written(s.ancs, (uint32_t)(uintptr_t)arg, err->status == 0);
     ancs_pump();
     return 0;
 }
@@ -221,54 +222,55 @@ static void ancs_pump(void)
     uint8_t cmd[OV_ANCS_CMD_MAX];
     size_t n;
     uint16_t mtu = ble_att_mtu(s.conn);
-    while ((n = ov_ancs_next(&s.ancs, cmd, mtu > 3 ? mtu - 3 : 0)) > 0) {   /* 3: header of a write */
-        int rc = ble_gattc_write_flat(s.conn, s.h_cp, cmd, (uint16_t)n, on_write, (void *)(uintptr_t)s.ancs.tag);
+    while ((n = ov_ancs_next(s.ancs, cmd, mtu > 3 ? mtu - 3 : 0)) > 0) {   /* 3: header of a write */
+        int rc = ble_gattc_write_flat(s.conn, s.h_cp, cmd, (uint16_t)n, on_write, (void *)(uintptr_t)s.ancs->tag);
         if (rc == 0) {
             ble_npl_callout_reset(&s_ancs_timer, ble_npl_time_ms_to_ticks32(ANCS_MS));
             return;
         }
         ESP_LOGW(TAG, "control point write rc=%d", rc);
-        ov_ancs_written(&s.ancs, s.ancs.tag, false);
+        ov_ancs_written(s.ancs, s.ancs->tag, false);
     }
-    if (!s.ancs.busy) ble_npl_callout_stop(&s_ancs_timer);
+    if (!s.ancs->busy) ble_npl_callout_stop(&s_ancs_timer);
 }
 
 static void ancs_timeout(struct ble_npl_event *ev)
 {
     (void)ev;
     /* Stopping the timer does not take back an event already in the queue: if it runs, this one is of an earlier request */
-    if (!s.ancs.busy || ble_npl_callout_is_active(&s_ancs_timer)) return;
+    if (!s.ancs->busy || ble_npl_callout_is_active(&s_ancs_timer)) return;
     ESP_LOGW(TAG, "ANCS request not finished in time");
-    ov_ancs_timeout(&s.ancs);
+    ov_ancs_timeout(s.ancs);
     ancs_pump();
 }
 
 static void ancs_reset(void)
 {
-    ov_ancs_reset(&s.ancs);
+    ov_ancs_reset(s.ancs);
     ble_npl_callout_stop(&s_ancs_timer);
 }
 
 /* A piece of the Data Source. Not inlined: its texts must not be on the stack while ancs_pump() is in NimBLE. */
 static __attribute__((noinline)) void ancs_take(const uint8_t *p, size_t len)
 {
-    ov_ancs_msg_t m = { 0 };
-    ov_ancs_got_t got = ov_ancs_data(&s.ancs, p, len, &m);
-    m.app[OV_NOTIFY_APP_MAX - 1] = 0;   /* a long id is cut, with no "..." */
+    ov_ancs_msg_t *m = s.msg;
+    ov_ancs_got_t got = ov_ancs_data(s.ancs, p, len, m);
+    if (got == OV_ANCS_NONE) return;
+    m->app[OV_NOTIFY_APP_MAX - 1] = 0;   /* a long id is cut, with no "..." */
     if (got == OV_ANCS_NAME) {
-        ui_notify_app_name(m.app, m.name);
-        printf("NOTIF name of %s: %u bytes\n", m.app, (unsigned)strlen(m.name));
-    } else if (got == OV_ANCS_NOTIF) {
+        ui_notify_app_name(m->app, m->name);
+        printf("NOTIF name of %s: %u bytes\n", m->app, (unsigned)strlen(m->name));
+    } else {
         ov_notify_t n;
-        bool ok = ov_notify_make(&n, m.uid, m.app, m.title, m.msg);
-        ov_notify_clean(n.name, sizeof n.name, m.name, sizeof n.name - 1);
-        if (ok) ui_notify_push(&n);
+        bool ok = ov_notify_make(&n, m->uid, m->app, m->title, m->msg);
+        ov_notify_clean(n.name, sizeof n.name, m->name, sizeof n.name - 1);
+        if (ok) ui_notify_push(&n, m->title, m->msg, m->at, m->quiet);
         /* The text is never printed: only the app and the lengths. */
         printf("NOTIF app=%s title=%u text=%u %s queue=%u\n", n.app, (unsigned)strlen(n.title), (unsigned)strlen(n.text),
-               ok ? "queued" : "empty", ov_notify_count());
-        /* Nothing of the text stays in RAM except the queue entry */
+               !ok ? "empty" : m->quiet ? "older" : "taken", ov_notify_count());
+        /* Nothing of the text stays here: it is in the queue and in the list */
         memset(&n, 0, sizeof n);
-        memset(&m, 0, sizeof m);
+        memset(m, 0, sizeof *m);
     }
 }
 
@@ -570,9 +572,9 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         os_mbuf_copydata(ev->notify_rx.om, 0, len, buf);
         if (ev->notify_rx.attr_handle == s.h_ns && len >= 8) {
             s.n_seen++;
-            if (buf[0] == ANCS_EVT_ADDED && !(buf[1] & ANCS_FLAG_PREEXIST)) {
+            if (buf[0] == ANCS_EVT_ADDED) {
                 uint32_t uid = (uint32_t)buf[4] | ((uint32_t)buf[5] << 8) | ((uint32_t)buf[6] << 16) | ((uint32_t)buf[7] << 24);
-                ov_ancs_add(&s.ancs, uid);
+                ov_ancs_add(s.ancs, uid, buf[1] & ANCS_FLAG_PREEXIST);   /* on the phone since before: only for the list */
                 ancs_pump();
             }
         } else if (ev->notify_rx.attr_handle == s.h_ds) {
@@ -644,13 +646,16 @@ int ov_ble_start(void)
         if (ble_hs_synced()) advertise();
         return 0;
     }
+    if (!s.ancs) s.ancs = heap_caps_calloc(1, sizeof *s.ancs, MALLOC_CAP_SPIRAM);   /* kept like the stack */
+    if (!s.msg) s.msg = heap_caps_calloc(1, sizeof *s.msg, MALLOC_CAP_SPIRAM);
+    if (!s.ancs || !s.msg) { ESP_LOGW(TAG, "no memory"); return -1; }
     esp_err_t err = nimble_port_init();
     if (err) { ESP_LOGW(TAG, "nimble_port_init %d", (int)err); return -1; }
     ble_npl_event_init(&s_pair_ev, pair_inject, NULL);
     ble_npl_event_init(&s_forget_ev, forget_start, NULL);
     ble_npl_callout_init(&s_trust_timer, nimble_port_get_dflt_eventq(), trust_timeout, NULL);
     ble_npl_callout_init(&s_ancs_timer, nimble_port_get_dflt_eventq(), ancs_timeout, NULL);
-    s.ancs.names = heap_caps_calloc(OV_ANCS_NAMES, sizeof *s.ancs.names, MALLOC_CAP_SPIRAM);   /* kept like the stack; none: the names are not asked */
+    if (!s.ancs->names) s.ancs->names = heap_caps_calloc(OV_ANCS_NAMES, sizeof *s.ancs->names, MALLOC_CAP_SPIRAM);   /* kept like the stack; none: the names are not asked */
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;

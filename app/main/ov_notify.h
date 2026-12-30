@@ -1,6 +1,6 @@
 /* openvelo: phone notifications, the part that does not depend on the radio (docs/NOTIFICHE.md, F1).
- * Cleans the text for the screen fonts and keeps a small queue in RAM. Nothing here writes a file: the text of a
- * notification is never stored. Not thread-safe: the caller serialises push/pop (BLE task, UI task).
+ * Cleans the text for the screen fonts and keeps a small queue in RAM for the band. The list of the last 24 hours is in
+ * ov_notelog.h. Not thread-safe: the caller serialises push/pop (BLE task, UI task).
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include <stddef.h>

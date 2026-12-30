@@ -8,6 +8,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include "units.h"
+#include "ov_notelog.h"
 #include "ov_mapnet.h"
 #include "ov_mapflow.h"
 #include "ov_mapfiles.h"
@@ -106,6 +107,7 @@ static lv_timer_t *s_tick, *s_hint;
 static int s_hint_phase;       /* 0: next tick opens the row, 1: closes it; back to 0 at every start */
 static lv_obj_t *s_hint_row;   /* the row the hint is moving: put back at 0 when the hint is cut short */
 static lv_obj_t *s_dlg;
+static void cc_close(void);
 static bool s_dlg_news;        /* s_dlg is the one of a new version or of the sensors found, over Home */
 static void (*s_start)(void), (*s_end)(void);
 
@@ -338,6 +340,7 @@ static void key_back(void)
 }
 
 /* Paused by the rider: only the rider ends it. An automatic pause is not one. */
+static bool in_ride(void);
 static bool menu_held(void) { return ride_mode() == RIDE_PAUSED && !ride_auto_paused(); }
 
 /* All the pages at once; during a ride, down to its menu. One step back only in the first start, which cannot
@@ -350,6 +353,17 @@ static void key_home(void)
     int keep = s_st[0].build == pause_build ? 1 : 0;
     while (s_depth > keep) pop();
     if (s_depth) rebuild_top();
+    s_fresh_below = false;
+}
+
+/* Back to the pages of the ride, with the menu closed too. A ride paused by hand stops at its menu: only there it is resumed. */
+static void key_to_ride(void)
+{
+    if (!in_ride()) { if (!s_dlg) key_home(); return; }
+    cc_close();
+    if (s_dlg) { lv_obj_delete(s_dlg); s_dlg = NULL; }   /* a question left open: as "Cancel" */
+    if (menu_held() && s_st[0].build == pause_build) key_home();
+    else ov_pages_close_all();
     s_fresh_below = false;
 }
 
@@ -369,7 +383,7 @@ bool ov_pages_key(uint8_t key, uint8_t evt)
             return true;
         }
         ov_key_do_t d = ov_key_do(key, OV_KEYS_MENU);       /* the ride goes on: the key that opened the menu closes it, and so does "back" */
-        if (key == KEY_RIDE || ov_key_do(key, OV_KEYS_RIDE) == OV_DO_RIDE || d == OV_DO_BACK || d == OV_DO_HOME) ov_pages_close_all();
+        if (key == KEY_RIDE || ov_key_do(key, OV_KEYS_RIDE) == OV_DO_RIDE || d == OV_DO_BACK || d == OV_DO_HOME || d == OV_DO_TO_RIDE) ov_pages_close_all();
         return true;
     }
     bool first = s_st[0].build == first_lang_build;
@@ -384,6 +398,7 @@ bool ov_pages_key(uint8_t key, uint8_t evt)
         return true;
     case OV_DO_SCREEN_OFF: return false;
     case OV_DO_HOME: if (!s_dlg) key_home(); return true;
+    case OV_DO_TO_RIDE: key_to_ride(); return true;
     case OV_DO_BACK: if (!s_dlg) key_back(); return true;
     default: return true;
     }
@@ -3850,8 +3865,8 @@ typedef struct {
 /* the actions of the keys, by the value stored */
 #define KEYS_RIDE KEYACT_COUNT, {"Nessuna azione", "Cambia pagina", "Menu", "Giro"}, {NULL}
 #define KEYS_HOME KEYHOME_COUNT, {"Nessuna azione", "Inizia corsa", "Spegni schermo", "Centro di controllo"}, {NULL}
-#define KEYS_MENU KEYMENU_COUNT, {"Nessuna azione", "Indietro", "Vai alla Home", "Inizia corsa", "Spegni schermo"}, {NULL}
-_Static_assert(KEYACT_COUNT == 4 && KEYHOME_COUNT == 4 && KEYMENU_COUNT == 5, "a name for every action");
+#define KEYS_MENU KEYMENU_COUNT, {"Nessuna azione", "Indietro", "Vai alla Home", "Inizia corsa", "Spegni schermo", "Vai alla corsa"}, {NULL}
+_Static_assert(KEYACT_COUNT == 4 && KEYHOME_COUNT == 4 && KEYMENU_COUNT == 6, "a name for every action");
 
 static const picker_t k_picker[PK_COUNT] = {
     [PK_KEY_RIDE + OV_KEY_LEFT] = {"Tasto sinistro", KEYS_RIDE},
@@ -6134,17 +6149,152 @@ static void notif_on_cb(lv_event_t *e)
 static void notif_snd_cb(lv_event_t *e) { config_get()->notif_mute = !lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED); config_save(); }
 static void notif_text_cb(lv_event_t *e) { config_get()->notif_title_only = !lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED); config_save(); }
 
+
+/* ---- the last 24 hours ---- */
+static uint32_t s_nlog_drawn;   /* the state of the list on the screen */
+
+static void nlog_when(uint32_t at, char *out, size_t n)
+{
+    uint32_t now = 0;
+    out[0] = 0;
+    if (!at) return;
+    char hm[12];
+    int h = (int)(at / 3600 % 24);
+    units_clock(hm, sizeof hm, h, (int)(at / 60 % 60));
+    bool today = !utc_now(&now) || (uint32_t)((int32_t)now + config_tz_s(now)) / 86400 <= at / 86400;
+    snprintf(out, n, "%s%s%s%s", today ? "" : ov_tr("Ieri"), today ? "" : " ", hm, !config_get()->clock12 ? "" : h < 12 ? " am" : " pm");
+}
+
+/* app and time, on one line */
+static void nlog_head(lv_obj_t *parent, const ov_note_t *e)
+{
+    lv_obj_t *top = plain(parent);
+    lv_obj_set_size(top, LV_PCT(100), LV_SIZE_CONTENT);
+    flex_row(top, 8);
+    char b[OV_NOTIFY_APP_MAX], when[40];
+    lv_obj_t *a = lbl(top, &lv_font_montserrat_12, &theme_st_muted);
+    lv_obj_set_style_text_color(a, theme_colors()->accent, 0);
+    lv_obj_set_height(a, lv_font_get_line_height(ui_font(&lv_font_montserrat_12)));
+    lv_obj_set_flex_grow(a, 1);
+    lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
+    (lv_label_set_text)(a, ui_notify_app_label(e->app, e->name, b, sizeof b));
+    nlog_when(e->at, when, sizeof when);
+    (lv_label_set_text)(lbl(top, &lv_font_montserrat_12, &theme_st_muted), when);
+}
+
+static void nlog_one_build(lv_obj_t *root, int key)
+{
+    title_bar(root, "Notifica");
+    lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    const ov_note_t *e = ov_notelog_find((uint32_t)key);
+    if (!e) { note(list, "Questa notifica non c'\xC3\xA8 pi\xC3\xB9."); return; }
+    nlog_head(list, e);
+    const char *text[] = { e->title, e->text };
+    for (int i = 0; i < 2; i++) {
+        if (!text[i][0]) continue;
+        lv_obj_t *l = lbl(list, i ? &lv_font_montserrat_14 : &lv_font_montserrat_18, &theme_st_text);
+        lv_obj_set_width(l, LV_PCT(100));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        (lv_label_set_text)(l, text[i]);
+    }
+}
+static void nlog_one_async(void *u) { push(nlog_one_build, (int)(intptr_t)u, NULL, NULL); }
+static void nlog_one_cb(lv_event_t *e) { lv_async_call(nlog_one_async, lv_event_get_user_data(e)); }
+
+static void nlog_clear_ok(int arg) { (void)arg; ov_notelog_clear(); ui_notify_save_now(); rebuild_top(); }
+static void nlog_clear_async(void *u) { (void)u; confirm("Eliminare le notifiche?", "", "Elimina", true, nlog_clear_ok, 0); }
+static void nlog_clear_cb(lv_event_t *e) { (void)e; lv_async_call(nlog_clear_async, NULL); }
+
+static void nlog_build(lv_obj_t *root, int arg)
+{
+    (void)arg;
+    title_bar(root, "Ultime 24 ore");
+    lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    ov_notelog_seen();
+    s_nlog_drawn = ov_notelog_rev();
+    const ov_note_t *e;
+    for (int i = 0; (e = ov_notelog_get(i)); i++) {
+        lv_obj_t *r = plain(list);
+        lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_style(r, &theme_st_panel, 0);
+        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(r, theme_colors()->line, LV_STATE_PRESSED);
+        lv_obj_set_style_radius(r, R_ROW, 0);
+        lv_obj_set_style_pad_hor(r, PAD_H, 0);
+        lv_obj_set_style_pad_ver(r, GAP, 0);
+        lv_obj_set_style_pad_row(r, 2, 0);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
+        lv_obj_add_event_cb(r, nlog_one_cb, LV_EVENT_CLICKED, (void *)(intptr_t)e->key);
+        nlog_head(r, e);
+        const char *text[] = { e->title, e->text };
+        for (int k = 0; k < 2; k++) {
+            if (!text[k][0]) continue;
+            const lv_font_t *f = k ? &lv_font_montserrat_12 : &lv_font_montserrat_14;
+            lv_obj_t *l = lbl(r, f, k ? &theme_st_muted : &theme_st_text);
+            lv_obj_set_size(l, LV_PCT(100), lv_font_get_line_height(ui_font(f)));
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            char line[128];   /* one line: the rest is in the page of the notification */
+            ov_notify_clean(line, sizeof line, text[k], 60);
+            (lv_label_set_text)(l, line);
+        }
+    }
+    if (ov_notelog_count()) end_button(list, B_RED, &ov_icon_trash_22, "Elimina tutte", nlog_clear_cb, NULL);
+    else note(list, "Nessuna notifica nelle ultime 24 ore.");
+}
+static void nlog_tick(void) { if (ov_notelog_rev() != s_nlog_drawn && !s_dlg) rebuild_top(); }
+static void nlog_async(void *u) { (void)u; push(nlog_build, 0, nlog_tick, page_closed); }
+static void nlog_cb(lv_event_t *e) { (void)e; lv_async_call(nlog_async, NULL); }
+
+/* ---- which apps ---- */
+static void napp_only_cb(lv_event_t *e)
+{
+    ui_noteapps()->chosen_only = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    ui_noteapps_changed();
+    lv_async_call(async_rebuild, NULL);   /* the apps below */
+}
+static void napp_calls_cb(lv_event_t *e) { ui_noteapps()->calls = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED); ui_noteapps_changed(); }
+static void napp_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i >= ui_noteapps()->n) return;
+    ui_noteapps()->app[i].on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    ui_noteapps_changed();
+}
+static int s_napps_drawn, s_ncount_drawn;
+static void notif_page_tick(void)   /* one more in the list, or an app never met before */
+{
+    if (!s_dlg && (ov_notelog_count() != s_ncount_drawn || (ui_noteapps()->chosen_only && ui_noteapps()->n != s_napps_drawn))) rebuild_top();
+}
+
 static void notif_build(lv_obj_t *root, int arg)
 {
     (void)arg;
     title_bar(root, "Notifiche");
     lv_obj_t *list = list_area(root, TITLE_H, PAGE_H - TITLE_H);
+    const ov_noteapps_t *a = ui_noteapps();
+    char c[12];
+    snprintf(c, sizeof c, "%d", s_ncount_drawn = ov_notelog_count());
+    val_row(list, "Ultime 24 ore", NULL, c, nlog_cb, NULL);
     tog_row(list, "Mostra le notifiche", !config_get()->notif_off, notif_on_cb, NULL);
     tog_row(list, "Suono", !config_get()->notif_mute, notif_snd_cb, NULL);
     tog_row(list, "Mostra il testo", !config_get()->notif_title_only, notif_text_cb, NULL);
-    info(root, "Arrivano dal telefono via Bluetooth, che si accende in Connessioni. Senza testo si vede solo il titolo. Il testo non viene salvato.");
+    tog_row(list, "Solo le app scelte", a->chosen_only, napp_only_cb, NULL);
+    s_napps_drawn = a->n;
+    if (a->chosen_only) {
+        tog_row(list, "Telefonate", a->calls, napp_calls_cb, NULL);
+        for (int i = 0; i < a->n; i++) {
+            char b[OV_NOTIFY_APP_MAX];
+            lv_obj_t *l = lv_obj_get_child(tog_row(list, "", a->app[i].on, napp_cb, (void *)(intptr_t)i), 0);
+            lv_obj_set_height(l, lv_font_get_line_height(ui_font(&lv_font_montserrat_14)));
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            (lv_label_set_text)(l, ui_notify_app_label(a->app[i].id, a->app[i].name, b, sizeof b));
+        }
+        note(list, "Una nuova app compare qui, spenta, quando manda la prima notifica.");
+    }
+    info(root, "Arrivano dal telefono via Bluetooth, che si accende in Connessioni. Senza testo si vede solo il titolo. Restano nell'elenco per 24 ore. Le app che non scegli non si vedono e non restano nell'elenco.");
 }
-static void notif_async(void *u) { (void)u; push(notif_build, 0, NULL, NULL); }
+static void notif_async(void *u) { (void)u; push(notif_build, 0, notif_page_tick, NULL); }
 static void notif_cb(lv_event_t *e) { (void)e; lv_async_call(notif_async, NULL); }
 
 static void wifi_sw_cb(lv_event_t *e)
@@ -6369,7 +6519,7 @@ static void cc_light_cb(lv_event_t *e)
     if (lv_event_get_code(e) == LV_EVENT_RELEASED) config_save();
 }
 
-enum { CC_LOCK, CC_THEME, CC_MUTE, CC_OFF };
+enum { CC_LOCK, CC_THEME, CC_MUTE, CC_OFF, CC_NOTIF };
 
 static void cc_do_async(void *u)
 {
@@ -6381,6 +6531,10 @@ static void cc_do_async(void *u)
         ov_pages_open_control_center();
         return;
     case CC_LOCK: cc_close(); ov_lock_set(true); return;
+    case CC_NOTIF:
+        cc_close();
+        if (!s_depth || s_st[s_depth - 1].build != nlog_build) nlog_async(NULL);
+        return;
     case CC_MUTE:   /* all tones off / back to the settings; the sheet is drawn again with the other icon */
         ov_beep_set_muted(!ov_beep_muted());
         cc_close();
@@ -6428,6 +6582,10 @@ void ov_pages_open_control_center(void)
 {
     static const lv_image_dsc_t *const mode_icon[] = { &ov_icon_sun_22, &ov_icon_moon_22, &ov_icon_themeauto_22 };   /* day, night, auto */
     if (s_cc) return;
+    /* the list opens over any page, but not over the first start, a download or an update */
+    bool notif = ((ov_bt_available() && config_get()->bt_on) || ov_notelog_count()) && !s_dlg && s_depth < MAX_DEPTH - 1;
+    for (int i = 0; i < s_depth; i++) notif = notif && s_st[i].build != first_lang_build && s_st[i].build != mflow_build && s_st[i].build != uflow_build;
+    int more = notif ? ROW_H + GAP : 0;
     s_cc = plain(lv_layer_top());   /* the dim part is not clickable: a tap there reaches this */
     lv_obj_set_size(s_cc, LCD_H_RES, LCD_V_RES);
     lv_obj_add_flag(s_cc, LV_OBJ_FLAG_CLICKABLE);
@@ -6442,7 +6600,7 @@ void ov_pages_open_control_center(void)
     lv_obj_set_style_bg_opa(dim, LV_OPA_50, 0);
 
     lv_obj_t *sheet = plain(s_cc);
-    lv_obj_set_size(sheet, LCD_H_RES, 196);
+    lv_obj_set_size(sheet, LCD_H_RES, 196 + more);
     lv_obj_set_pos(sheet, 0, 28);   /* under the status bar, which stays readable */
     lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(sheet, cc_sheet_color(), 0);
@@ -6477,7 +6635,7 @@ void ov_pages_open_control_center(void)
     lv_obj_add_event_cb(sl, cc_light_cb, LV_EVENT_RELEASED, NULL);
 
     lv_obj_t *grid = plain(sheet);
-    lv_obj_set_size(grid, 220, 132);
+    lv_obj_set_size(grid, 220, 132 + more);
     lv_obj_set_pos(grid, 10, 42);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_row(grid, GAP, 0);
@@ -6487,9 +6645,21 @@ void ov_pages_open_control_center(void)
     cc_tile(grid, ov_beep_muted() || !ov_beep_any_on() ? &ov_icon_mute_22 : &ov_icon_speaker_22, CC_MUTE);
     cc_tile(grid, &ov_icon_power_22, CC_OFF);
 
+    if (notif) {
+        lv_obj_t *t = val_row(grid, "Notifiche", NULL, "", cc_do_cb, (void *)(intptr_t)CC_NOTIF);
+        lv_obj_set_style_bg_color(t, cc_tile_color(), 0);
+        lv_obj_set_style_radius(t, R_BOX, 0);
+        if (ov_notelog_unseen()) {   /* how many came since the list was open */
+            lv_obj_t *v = lv_obj_get_child(t, 1);
+            lv_label_set_text_fmt(v, "%d", ov_notelog_unseen());
+            lv_obj_set_style_text_font(v, ui_font(&lv_font_montserrat_14), 0);
+            lv_obj_set_style_text_color(v, theme_colors()->accent, 0);
+        }
+    }
+
     lv_obj_t *grip = plain(sheet);
     lv_obj_set_size(grip, 40, 4);
-    lv_obj_set_pos(grip, (LCD_H_RES - 40) / 2, 184);
+    lv_obj_set_pos(grip, (LCD_H_RES - 40) / 2, 184 + more);
     lv_obj_set_style_radius(grip, 2, 0);
     lv_obj_set_style_bg_color(grip, theme_colors()->line, 0);
     lv_obj_set_style_bg_opa(grip, LV_OPA_COVER, 0);

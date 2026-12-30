@@ -37,6 +37,8 @@ int main(void)
     s_cfg.key_home[OV_KEY_LEFT] = KEYHOME_CENTER;
     s_cfg.key_menu[OV_KEY_LEFT] = KEYMENU_HOME;
     assert(ov_key_do(L, OV_KEYS_HOME) == OV_DO_CENTER && ov_key_do(L, OV_KEYS_MENU) == OV_DO_HOME);
+    s_cfg.key_menu[OV_KEY_LEFT] = KEYMENU_RIDE;
+    assert(ov_key_do(L, OV_KEYS_MENU) == OV_DO_TO_RIDE);
     s_cfg.key_act[0] = s_cfg.key_home[0] = s_cfg.key_menu[0] = 200;   /* a value of a newer firmware */
     for (int p = OV_KEYS_RIDE; p <= OV_KEYS_MENU; p++) assert(ov_key_do(L, (ov_key_place_t)p) == OV_DO_NONE);
 

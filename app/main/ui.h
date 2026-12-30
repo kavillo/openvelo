@@ -101,9 +101,17 @@ void ui_show_restarting(void);   /* drawn at once: call it in the LVGL task, jus
 int ui_strip_bottom(void);   /* lower edge of the warning strip under the status bar, 0 with none */
 void ui_show_lap(uint32_t n);   /* strip after a manual lap */
 /* Phone notification (docs/NOTIFICHE.md, F1 step 3): queued from any task, shown by the LVGL timer as a band at the
- * bottom of the screen for 6 s; a tap closes it. The text is cleaned already (ov_notify) and never stored. */
+ * bottom of the screen for 6 s; a tap closes it. The band takes the text of `n`, cleaned already (ov_notify); the list of the
+ * last 24 hours (ov_notelog.h) takes the whole `title` and `text`. Apps the rider did not choose are dropped here.
+ * `at`: local seconds, 0 = now. `quiet`: only for the list. */
 struct ov_notify_s;
-void ui_notify_push(const struct ov_notify_s *n);
+void ui_notify_push(const struct ov_notify_s *n, const char *title, const char *text, uint32_t at, bool quiet);
+/* For the pages, in the LVGL task: the chosen apps, to be saved after a change, and the name to show for an app. */
+struct ov_noteapps_s;
+struct ov_noteapps_s *ui_noteapps(void);
+void ui_noteapps_changed(void);
+const char *ui_notify_app_label(const char *id, const char *name, char *buf, size_t cap);
+void ui_notify_save_now(void);   /* before the card or the power goes; under the LVGL lock */
 /* The name of an iPhone app, as the phone sent it, that came after its notifications: those in the queue and the open band
  * take it. `app` is the id, as in ov_notify_t. From any task. */
 void ui_notify_app_name(const char *app, const char *name);

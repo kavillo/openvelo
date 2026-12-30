@@ -3,6 +3,7 @@
  * Peripheral that asks the iPhone to connect (ANCS service solicitation), bonds (keys kept in RAM by NimBLE and copied to
  * openvelo/ble/ on eMMC, never to NVS), then subscribes to ANCS, cleans each new notification with ov_notify and queues it. The console shows only the
  * app id and the text lengths, never the text.
+ * The service for the files of the iPhone app is in ov_blefile.c.
  * Also a GATT server "OpenVelo Notify" for the Android app (docs/NOTIFICHE-ANDROID.md): one write characteristic that
  * takes the phone's records, only from a link paired with a code (numeric comparison, shown by ui_show_pair). */
 #ifdef OV_BLE
@@ -12,6 +13,7 @@
 #include "ov_notify_wire.h"
 #include "ui.h"
 #include "ov_blebond.h"
+#include "ov_blefile.h"
 #include "ov_conn.h"
 #include "ov_slot.h"
 #include "ov_store.h"
@@ -365,6 +367,7 @@ static const struct ble_gatt_svc_def k_svcs[] = {
           { .uuid = &UUID_OVN_CAPS.u, .access_cb = ovn_access,
             .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN },
           { 0 } } },
+    { .type = BLE_GATT_SVC_TYPE_PRIMARY, .uuid = &ov_blefile_service.u, .characteristics = ov_blefile_chars },
     { 0 }
 };
 
@@ -507,6 +510,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         s.ready = false;
         s.trusted = s.refused = false;
         ancs_reset();
+        ov_blefile_unlinked();
         ble_npl_callout_stop(&s_trust_timer);
         ov_conn_bt_link(false);
         if (s.forgetting) {
@@ -659,9 +663,10 @@ int ov_ble_start(void)
     ble_svc_gap_init();
     ble_svc_gatt_init();
     ble_svc_gap_device_name_set("OpenVelo");
+    ov_blefile_init();
     int grc = ble_gatts_count_cfg(k_svcs);
     if (!grc) grc = ble_gatts_add_svcs(k_svcs);
-    if (grc) ESP_LOGW(TAG, "gatt server rc=%d (Android app will not work)", grc);
+    if (grc) ESP_LOGW(TAG, "gatt server rc=%d (the phone apps will not work)", grc);
     ble_store_config_init();                            /* RAM store (NVS_PERSIST is off); bond_init wraps it with the eMMC copy */
     bond_init();
     s.running = true;

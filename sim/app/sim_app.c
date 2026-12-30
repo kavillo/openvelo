@@ -569,6 +569,8 @@ ov_bt_forget_t ov_bt_forget_state(void)
     return s_forget;
 }
 
+bool ov_bt_files_busy(void) { return false; }
+
 static void sim_pair_answer(bool match) { fprintf(stderr, "pairing answer: %s\n", match ? "match" : "no match"); }
 
 static void command(char *line, lv_display_t *d)

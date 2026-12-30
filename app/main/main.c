@@ -15,6 +15,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include "ov_bt.h"
 #include "ov_beep.h"
 #include "ov_boot.h"
 #include "ov_clock.h"
@@ -132,10 +133,12 @@ static void enter_usb_mode(void)
     if (usb_msc_active() || ov_mapnet_busy()) {   /* the map download may still be writing on the card */
         return;
     }
+    ov_bt_files_hold(true);
     if (usb_msc_enter() == ESP_OK) {
         ui_show_usb_mode();
     } else {
         ESP_LOGW(TAG, "USB mode failed");
+        ov_bt_files_hold(false);
         agnss_card_open();
         ov_townsign_resume();
     }

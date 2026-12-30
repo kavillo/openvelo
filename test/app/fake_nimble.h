@@ -141,7 +141,7 @@ struct ble_gatt_access_ctxt { uint8_t op; struct os_mbuf *om; };
 enum { BLE_GATT_ACCESS_OP_READ_CHR, BLE_GATT_ACCESS_OP_WRITE_CHR };
 enum { BLE_GATT_SVC_TYPE_PRIMARY = 1 };
 enum { BLE_GATT_CHR_F_READ = 1, BLE_GATT_CHR_F_WRITE = 2, BLE_GATT_CHR_F_READ_ENC = 4, BLE_GATT_CHR_F_READ_AUTHEN = 8, BLE_GATT_CHR_F_WRITE_ENC = 16, BLE_GATT_CHR_F_WRITE_AUTHEN = 32 };
-struct ble_gatt_chr_def { const ble_uuid_t *uuid; int (*access_cb)(uint16_t, uint16_t, struct ble_gatt_access_ctxt *, void *); uint16_t flags; };
+struct ble_gatt_chr_def { const ble_uuid_t *uuid; int (*access_cb)(uint16_t, uint16_t, struct ble_gatt_access_ctxt *, void *); uint16_t flags; uint16_t *val_handle; };
 struct ble_gatt_svc_def { uint8_t type; const ble_uuid_t *uuid; const struct ble_gatt_chr_def *characteristics; };
 typedef int ble_gatt_attr_fn(uint16_t, const struct ble_gatt_error *, struct ble_gatt_attr *, void *);
 uint16_t ble_att_mtu(uint16_t conn);

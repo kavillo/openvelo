@@ -3,6 +3,7 @@
 #include "lvgl.h"
 #include "board.h"
 #include "config.h"
+#include "ov_bt.h"
 #include "ov_power.h"
 #include "ride.h"
 
@@ -52,7 +53,7 @@ static void tick_cb(lv_timer_t *t)
     if (s_busy && s_busy()) return;
     if (s_cover && mode == RIDE_RIDING) { ov_power_wake(); return; }   /* the ride started by itself */
     if (c->autooff_min && mode == RIDE_IDLE && idle >= (uint32_t)c->autooff_min * 60000u &&
-        ov_mapnet_state() != OV_MAPNET_DOWNLOADING) {   /* a region takes longer than the auto power-off */
+        ov_mapnet_state() != OV_MAPNET_DOWNLOADING && !ov_bt_files_busy()) {   /* a region takes longer than the auto power-off */
         if (s_off) s_off();
         return;
     }

@@ -1,8 +1,11 @@
 /* openvelo: see ov_upload_name.h. SPDX-License-Identifier: GPL-3.0-or-later */
-#include <stdio.h>
 #include <ctype.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include "ov_upload.h"
 #include "ov_upload_name.h"
 
@@ -100,4 +103,39 @@ void ov_upload_left(ov_upload_info_t *s)
 {
     if (s->more && s->stored) s->sends++;
     s->more = false;
+}
+
+static int newer_first(const void *a, const void *b) { return strcmp((const char *)b, (const char *)a); }
+
+int ov_rides_newest(const char *dir, char (*names)[OV_RIDE_NAME_LEN], int max)
+{
+    int n = 0;
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    while (d && (e = readdir(d)) != NULL) {
+        if (!ov_ride_file_ok(e->d_name)) continue;
+        int at = n;
+        if (n < max) n++;
+        else {   /* full: the oldest gives its place */
+            at = 0;
+            for (int i = 1; i < n; i++) if (strcmp(names[i], names[at]) < 0) at = i;
+            if (strcmp(e->d_name, names[at]) <= 0) continue;
+        }
+        snprintf(names[at], OV_RIDE_NAME_LEN, "%.43s", e->d_name);
+    }
+    if (d) closedir(d);
+    qsort(names, (size_t)n, OV_RIDE_NAME_LEN, newer_first);
+    return n;
+}
+
+bool ov_route_keep(const char *part, const char *dir, const char *base, char *name, size_t size)
+{
+    for (int i = 1; i < 100; i++) {
+        char path[128];
+        struct stat st;
+        int n = i == 1 ? snprintf(name, size, "%s.gpx", base) : snprintf(name, size, "%s-%d.gpx", base, i);
+        if (n < 0 || (size_t)n >= size || snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path) return false;
+        if (stat(path, &st) != 0 && rename(part, path) == 0) return true;
+    }
+    return false;
 }

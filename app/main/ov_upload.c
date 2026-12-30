@@ -1,5 +1,4 @@
 /* openvelo: see ov_upload.h. SPDX-License-Identifier: GPL-3.0-or-later */
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -272,15 +271,8 @@ static esp_err_t route_store(httpd_req_t *req, const char *query)
         return refuse(req, "400 Bad Request", "Non e' un file GPX completo", "This is not a complete GPX file");
     }
     /* never replace a route that is already there */
-    char name[ROUTE_NAME_MAX], path[ROUTE_PATH_MAX];
-    struct stat st;
-    ok = false;
-    for (int i = 1; i < 100 && !ok; i++) {
-        if (i == 1) snprintf(name, sizeof name, "%s.gpx", base);
-        else snprintf(name, sizeof name, "%s-%d.gpx", base, i);
-        snprintf(path, sizeof path, ROUTE_DIR "/%s", name);
-        ok = stat(path, &st) != 0 && rename(PART_FILE, path) == 0;
-    }
+    char name[ROUTE_NAME_MAX];
+    ok = ov_route_keep(PART_FILE, ROUTE_DIR, base, name, sizeof name);
     if (!ok) {
         unlink(PART_FILE);
         return refuse(req, "500 Internal Server Error", "Salvataggio non riuscito", "Saving failed");
@@ -400,20 +392,13 @@ static esp_err_t map_post(httpd_req_t *req)
 
 /* the rides on the card, newest first (the names are date and time) */
 #define MAX_LISTED 200
-#define NAME_LEN   44
-static int newer_first(const void *a, const void *b) { return strcmp((const char *)b, (const char *)a); }
+#define NAME_LEN   OV_RIDE_NAME_LEN
 
 static esp_err_t rides_get(httpd_req_t *req)
 {
     char (*names)[NAME_LEN] = malloc(MAX_LISTED * NAME_LEN);
     if (!names) return refuse(req, "500 Internal Server Error", "Memoria insufficiente", "Not enough memory");
-    int n = 0;
-    DIR *d = opendir(TRACKLOG_DIR);
-    struct dirent *e;
-    while (d && n < MAX_LISTED && (e = readdir(d)) != NULL)
-        if (ov_ride_file_ok(e->d_name)) snprintf(names[n++], NAME_LEN, "%.43s", e->d_name);
-    if (d) closedir(d);
-    qsort(names, (size_t)n, NAME_LEN, newer_first);
+    int n = ov_rides_newest(TRACKLOG_DIR, names, MAX_LISTED);
     httpd_resp_set_type(req, "text/html");
     for (int i = 0; i < n; i++) {
         char path[128], label[48], row[256];

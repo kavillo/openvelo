@@ -4,7 +4,8 @@ CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
 CONFIG_BT_NIMBLE_MAX_BONDS=1
-CONFIG_BT_NIMBLE_MAX_CCCDS=2
+# What a paired phone may switch on: "service changed", and Control and Data of the files. Short of room NimBLE looks for a phone to unpair.
+CONFIG_BT_NIMBLE_MAX_CCCDS=4
 # The GATT client (ANCS) depends on the central role in NimBLE.
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n

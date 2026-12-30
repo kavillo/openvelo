@@ -19,3 +19,13 @@ bool ov_upload_loose_first(const char *name);
 bool ov_ride_file_ok(const char *name);
 /* "20261211-081500.fit" -> "11/12/2026 08:15"; another name is copied as it is. `name` must be ok. */
 void ov_ride_label(const char *name, char *out, size_t size);
+
+/* The newest rides of `dir` (the names are date and time), newest first; returns how many, `max` at most. */
+#define OV_RIDE_NAME_LEN 44
+int ov_rides_newest(const char *dir, char (*names)[OV_RIDE_NAME_LEN], int max);
+
+/* A route that has all arrived in the file `part` gets its place in `dir`: "<base>.gpx", or "<base>-2.gpx"... when there is one
+ * already: never over it. The file name goes to `name`. false: `part` is still there. */
+#define OV_ROUTE_FILE_MAX 40                       /* = ROUTE_NAME_MAX */
+#define OV_ROUTE_BASE_MAX (OV_ROUTE_FILE_MAX - 8)  /* room for "-99.gpx" */
+bool ov_route_keep(const char *part, const char *dir, const char *base, char *name, size_t size);

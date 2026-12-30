@@ -25,6 +25,11 @@ bool ui_notify_wire(const uint8_t *r, size_t n) { (void)r; (void)n; return true;
 void ui_show_pair(uint32_t c, void (*a)(bool)) { (void)c; (void)a; }
 void ui_pair_close(void) {}
 bool ov_notify_make(ov_notify_t *n, uint32_t id, const char *a, const char *t, const char *x) { memset(n, 0, sizeof *n); (void)id; (void)a; (void)t; (void)x; return true; }
+const ble_uuid128_t ov_blefile_service;
+const struct ble_gatt_chr_def ov_blefile_chars[1];
+static int s_unlinked;
+void ov_blefile_init(void) {}
+void ov_blefile_unlinked(void) { s_unlinked++; }
 unsigned ov_notify_count(void) { return 0; }
 void ov_notify_wire_caps(uint8_t o[4]) { memset(o, 0, 4); }
 
@@ -338,6 +343,7 @@ int main(void)
     s_file_len = ov_blebond_pack(s_file, sizeof s_file, sizeof old, &old, 1, &old, 1);
     s_has[0] = s_has[1] = false;
     bond_load(); assert(!s_has[0] && !s_has[1]);
+    assert(s_unlinked > 0);   /* the files service is told */
     puts("test_ov_ble: ok");
     return 0;
 }

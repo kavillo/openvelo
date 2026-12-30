@@ -11,17 +11,71 @@ OpenVelo is an independent, open-source firmware for the **GEOID CC700 Pro** bik
 **Thank you** to FAKKIUZ, who created OpenVelo and shares it as free software, and to all its contributors. Nearly all of the code here is their work.
 Thanks also to Vitalii Tomin (HighwayStar) and the contributors of [c606-oss](https://github.com/HighwayStar/c606-oss), on which OpenVelo is built. If you find this firmware useful, please support the original projects.
 
-**What this fork changes.** The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, and include later changes of the original project:
+### What this fork changes
 
-- **Sensors and activities**: a sensor can suggest an activity when the device is turned on, for example one for each bike. Two sensors of the same kind, such as the shifters of two bikes, can both be paired.
-- **Settings during a ride**: open the settings and change the data pages from the pause page, which also shows the name of the activity.
+The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo/tree/my-changes). They were made from December 2026, starting from OpenVelo 0.4.0, and include later changes of the original project. *(simulator)* means: not yet confirmed on the device or on a real ride.
+
+**Phone and notifications**
+
+- **Last 24 hours**: the device keeps the newest 50 notifications for a day, with the full text up to about 1000 characters from an iPhone. Swipe down from the top bar to open the list, also during a ride.
+- **Only chosen apps**: show and keep only the notifications of the apps you switch on, for example WhatsApp. Phone calls have their own switch.
+- **Files over Bluetooth**: a paired phone can copy the rides from the device and send routes to it. It is used by the [iPhone app](#iphone-app-and-website).
+- **Phone transfer over Wi-Fi**: an option keeps the same password every time. The web page has a new look, day and night, and shows the names in use.
+
+**Navigation**
+
+- **Roundabouts** are announced as one turn, with the way out and its street *(simulator)*.
+- **Straight on**: a card also at crossings where the route goes straight and there are roads on both sides *(simulator)*.
+- **Fewer wrong or missing turns**: paths no longer count as junctions, and roads that the map cuts into pieces are followed *(simulator)*.
+- **Turn cards and zoom at turns** can be switched off for each activity.
+
+**Map**
+
+- **Whole route**: tap the map to see all of it. Zoom out to 5 km on the scale bar.
+- **Smoother movement**: the map follows you at every GPS position.
+- **Town signs** play a tone.
+- **More areas in the map list**: the rest of the contiguous United States, Australia and the Pacific islands.
+
+**Ride and data pages**
+
+- **Menu during a ride**: the right button opens a menu and the ride goes on. Pause is a button in the menu.
+- **Settings during a ride**: change the data pages and most settings without ending the ride.
 - **Elevation field**: the elevation of the route, or of the ride so far. Tap it to see all of it, 1 km or 150 m.
-- **Home**: the whole screen shows the activity in use, in its colour; a long press opens the list to choose another. Tried in the simulator only.
-- **Lists**: a touch that scrolls a list, or stops it, no longer opens a row by mistake. Tried in the simulator only.
-- **Bike radar**: an ANT+ radar shows the cars behind on the edge of the ride pages, with a tone. Tried in the simulator only: do not rely on it.
-- **Turns**: each activity can switch off the turn cards and the zoom at turns.
-- **Map**: tap it to see the whole route; zoom out to 5 km on the scale bar.
-- **Phone transfer**: an option keeps the same Wi-Fi password every time. The web page has a new look, day and night, and shows the names in use.
+- **Slope in the FIT file** is also recorded below 11 km/h, so on slow, steep climbs too.
+
+**Home, buttons and lists**
+
+- **Home**: the whole screen shows the activity in use, in its colour. A long press opens the list to choose another.
+- **Go to the ride**: a new choice for the buttons. It closes all the open pages at once and shows the ride again *(simulator)*.
+- **Lists**: a touch that scrolls a list, or stops it, no longer opens a row by mistake.
+
+**Sensors**
+
+- **Activity from the sensors**: a sensor can suggest an activity when the device is turned on, for example one for each bike. When you choose an activity on Home, the device warns you if the sensors of another one are connected.
+- **Two sensors of the same kind**, such as the shifters of two bikes, can both be paired.
+- **Bike radar**: an ANT+ radar shows the cars behind on the edge of the ride pages, with a tone *(simulator; do not rely on it for your safety)*.
+
+**For developers**
+
+- **Technical log**: the device deletes the oldest file instead of stopping after 10.
+- **Simulator**: a new page, with made-up sensors, cars and phone notifications.
+- **[Firmware architecture](docs/architecture/firmware-architecture.md)**: a document with diagrams.
+
+### iPhone app and website
+
+Two companion projects work with this fork. Their code is not public for now. **The firmware does not need them.**
+
+| | iPhone app | Website |
+|---|---|---|
+| **Rides** | copies them from the device over Bluetooth | shows the rides that the app sends: map, altitude profile, distance, time, climbing |
+| **Routes** | sends GPX files to the device over Bluetooth | upload a GPX file here; the app takes it and sends it to the device |
+| **Sharing** | sends a ride to Strava with your own Strava account; shares the FIT file | downloads the FIT and GPX files |
+| **Runs on** | iPhone with iOS 17 or later | your own server, with Docker |
+| **Users** | one phone paired with the device | several, each with a name and password and their own rides and routes |
+
+The path is: device ↔ Bluetooth ↔ iPhone app ↔ Internet ↔ website. The device never talks to the website itself. The Bluetooth transfer does not run during a ride.
+
+### More details
 
 See the [user guide](docs/guide/user-guide.md) for details, and the [full list of changes](https://github.com/FAKKIUZ/openvelo/compare/main...kavillo:openvelo:my-changes).
 
@@ -111,8 +165,8 @@ OpenVelo 0.4.x is early software. Be aware of these before you install it:
 - Several features have been tried only in the simulator, or only briefly on a device. Do not rely on any of them for something important.
 - Wi-Fi can be unstable: the device has little free internal RAM. The phone transfer page is in Italian or English only.
 - English, Spanish, French, German, Czech and Russian texts are drafts and need review.
-- Sensors, power calibration and sound are not fully verified on a device. Strava is not supported.
-- Bluetooth is used for phone notifications only, not for sensors. It has been tried with one iPhone and one Android phone, not during a ride. The Android app is not in a store: Play Protect blocks its install until you turn it off for a moment.
+- Sensors, power calibration and sound are not fully verified on a device. The device itself does not connect to Strava; the [iPhone app](#iphone-app-and-website) can send rides there.
+- Bluetooth is used for phone notifications and for the files of the iPhone app, not for sensors. It has been tried with one iPhone and one Android phone, not during a ride. The Android app is not in a store: Play Protect blocks its install until you turn it off for a moment.
 - Much of what is new in 0.4.0 has been tried only on a computer or indoors, not on a ride: turn cards for close turns, the wrong way warning, route colours, the new cells of the data pages.
 - Rejoin, the arrival popup and changing route during a ride have not been tried on the road yet.
 - Climb thresholds are provisional.

@@ -87,6 +87,7 @@ void ov_keyflow(const ov_keyflow_ops_t *ops, uint8_t key, uint8_t evt)
         break;
     case OV_DO_LAP: manual_lap(); break;
     case OV_DO_PAGE: ui_next_page(); break;
+    case OV_DO_ROUTE: ui_whole_route(); break;
     case OV_DO_SCREEN_OFF: ui_screen_off(); break;
     case OV_DO_CENTER: ui_control_center(); break;
     default: break;

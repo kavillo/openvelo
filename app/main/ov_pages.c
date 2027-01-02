@@ -3973,10 +3973,10 @@ typedef struct {
 } picker_t;
 
 /* the actions of the keys, by the value stored */
-#define KEYS_RIDE KEYACT_COUNT, {"Nessuna azione", "Cambia pagina", "Menu", "Giro"}, {NULL}
+#define KEYS_RIDE KEYACT_COUNT, {"Nessuna azione", "Cambia pagina", "Menu", "Giro", "Percorso intero"}, {NULL}
 #define KEYS_HOME KEYHOME_COUNT, {"Nessuna azione", "Inizia corsa", "Spegni schermo", "Centro di controllo"}, {NULL}
 #define KEYS_MENU KEYMENU_COUNT, {"Nessuna azione", "Indietro", "Vai alla Home", "Inizia corsa", "Spegni schermo", "Vai alla corsa"}, {NULL}
-_Static_assert(KEYACT_COUNT == 4 && KEYHOME_COUNT == 4 && KEYMENU_COUNT == 6, "a name for every action");
+_Static_assert(KEYACT_COUNT == 5 && KEYHOME_COUNT == 4 && KEYMENU_COUNT == 6, "a name for every action");
 
 static const picker_t k_picker[PK_COUNT] = {
     [PK_KEY_RIDE + OV_KEY_LEFT] = {"Tasto sinistro", KEYS_RIDE},

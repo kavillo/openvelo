@@ -61,7 +61,6 @@ static const char *TAG = "mapview";
 #define WHOLE_REFRESH_MS 5000    /* the whole route: the rider moves on it at most this often */
 #define WHOLE_MOVE_PX 3
 #define WHOLE_MARGIN 20          /* free pixels around it: the ends and the arrow are drawn over their points */
-#define TAP_MOVE 20              /* pixels: a finger that moved more is a drag */
 #define RECENTER_IDLE_MS 10000   /* after a drag, the map goes back to the position once the GPS moves and this long passed */
 #define RECENTER_MOVE_M  5.0     /* a fix this far from the last one counts as moving */
 
@@ -356,7 +355,7 @@ static volatile bool s_busy;          /* render in progress (refresh_cb waits fo
 static double s_gps_lat, s_gps_lon;   /* last GPS fix, used when the override is removed */
 #define TURN_ZOOM 17
 static bool s_turn_near, s_turn_zoomed;   /* under the LVGL lock */
-/* A tap on the map shows the whole route, north up; s_zoom goes on as if it did not, for the way back. Set under the LVGL lock. */
+/* A key shows the whole route, north up (mapview_whole_toggle); s_zoom goes on as if it did not, for the way back. Set under the LVGL lock. */
 static volatile bool s_whole;
 static uint8_t s_before_turn;
 
@@ -1761,7 +1760,7 @@ static void zoom_out_cb(lv_event_t *e) { mapview_zoom_by(-1); }
 
 static void compass_cb(lv_event_t *e)
 {
-    if (s_whole) { whole_set(false); return; }   /* always north up there: a tap as anywhere else */
+    if (s_whole) { whole_set(false); return; }   /* always north up there: the way back for who has no key for it */
     s_heading_up = !s_heading_up;
     if (s_visible && s_task) xTaskNotifyGive(s_task);
 }
@@ -1799,31 +1798,17 @@ static void whole_set(bool on)
     if (s_visible && s_task) xTaskNotifyGive(s_task);
 }
 
-static lv_point_t s_press;
-static bool s_dragged;                   /* the finger went away from where it came down */
-
-static void press_cb(lv_event_t *e)
+void mapview_whole_toggle(void)
 {
-    (void)e;
-    lv_indev_get_point(lv_indev_active(), &s_press);
-    s_dragged = false;
-}
-
-static void tap_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_dragged || !route_loaded()) return;
-    whole_set(!s_whole);
+    if (s_attached && route_loaded()) whole_set(!s_whole);
 }
 
 /* Dragging the map moves the centre (LVGL task). Screen drag -> metres, turned by the heading in heading-up view. */
 static void pan_cb(lv_event_t *e)
 {
     (void)e;
-    lv_point_t v;
-    lv_indev_get_point(lv_indev_active(), &v);
-    if (LV_ABS(v.x - s_press.x) > TAP_MOVE || LV_ABS(v.y - s_press.y) > TAP_MOVE) s_dragged = true;
     if (s_whole) return;                 /* all of it is in sight */
+    lv_point_t v;
     lv_indev_get_vect(lv_indev_active(), &v);
     if (!v.x && !v.y) return;
     xSemaphoreTake(s_mtx, portMAX_DELAY);
@@ -2108,9 +2093,7 @@ lv_obj_t *mapview_create(lv_obj_t *parent, int32_t y, int32_t w, int32_t h)
     s_btn_in = zoom_button(parent, &ov_icon_plus_22, zoom_in_cb, 0, 0);
     s_btn_out = zoom_button(parent, &ov_icon_minus_22, zoom_out_cb, 0, 0);
     lv_obj_add_flag(s_canvas, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_canvas, press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_canvas, pan_cb, LV_EVENT_PRESSING, NULL);
-    lv_obj_add_event_cb(s_canvas, tap_cb, LV_EVENT_CLICKED, NULL);
     s_btn_recenter = lv_button_create(parent);
     lv_obj_set_style_bg_color(s_btn_recenter, theme_colors()->accent, 0);
     lv_obj_set_style_radius(s_btn_recenter, 16, 0);

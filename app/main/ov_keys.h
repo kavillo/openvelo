@@ -7,13 +7,14 @@
 #include <stdint.h>
 
 /* Stored in the settings: new actions go last, before the count. */
-typedef enum { KEYACT_NONE, KEYACT_PAGE, KEYACT_MENU, KEYACT_LAP, KEYACT_COUNT } ov_key_action_t;
+typedef enum { KEYACT_NONE, KEYACT_PAGE, KEYACT_MENU, KEYACT_LAP, KEYACT_ROUTE, KEYACT_COUNT } ov_key_action_t;
 typedef enum { KEYHOME_NONE, KEYHOME_START, KEYHOME_SCREEN_OFF, KEYHOME_CENTER, KEYHOME_COUNT } ov_key_home_t;
 typedef enum { KEYMENU_NONE, KEYMENU_BACK, KEYMENU_HOME, KEYMENU_START, KEYMENU_SCREEN_OFF, KEYMENU_RIDE, KEYMENU_COUNT } ov_key_menu_t;
 enum { OV_KEY_LEFT, OV_KEY_RIGHT, OV_KEY_POWER, OV_KEY_COUNT };
 
 typedef enum { OV_KEYS_RIDE, OV_KEYS_HOME, OV_KEYS_MENU } ov_key_place_t;
-typedef enum { OV_DO_NONE, OV_DO_PAGE, OV_DO_RIDE /* start, or the menu of the ride */, OV_DO_LAP, OV_DO_SCREEN_OFF, OV_DO_CENTER, OV_DO_BACK, OV_DO_HOME, OV_DO_TO_RIDE /* close every page over the ride; with no ride, as OV_DO_HOME */ } ov_key_do_t;
+typedef enum { OV_DO_NONE, OV_DO_PAGE, OV_DO_RIDE /* start, or the menu of the ride */, OV_DO_LAP, OV_DO_SCREEN_OFF, OV_DO_CENTER, OV_DO_BACK, OV_DO_HOME, OV_DO_TO_RIDE /* close every page over the ride; with no ride, as OV_DO_HOME */,
+               OV_DO_ROUTE /* the map: the whole route, or the usual view again */ } ov_key_do_t;
 
 /* what a click of a board key index (KEY_* of board.h) does there; OV_DO_NONE for a key that is not one of the three */
 ov_key_do_t ov_key_do(uint8_t key, ov_key_place_t place);

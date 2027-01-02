@@ -20,6 +20,7 @@ import radar_page_test as r
 import ride_menu_test as m
 import sensors_page_test as se
 import turn_page_test as t
+import wholeroute_page_test as w
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(g.ROOT, "docs/guide/images")
 
@@ -125,6 +126,7 @@ def whole_route(s):
     s.english()
     for _ in range(2):
         s.tap(120, 282)
+    w.give_key(s)
     s.cmd("v 24")
     s.key(2)
     s.wait(100)
@@ -134,7 +136,7 @@ def whole_route(s):
     for _ in range(3):
         s.key(1)
     s.wait(60)
-    s.tap(150, 150)
+    s.key(0)
     s.wait(30)
     for _ in range(20):                                # a turn card covers the end of the route: a tap closes it
         if not g.turn_card_open(s.step()):

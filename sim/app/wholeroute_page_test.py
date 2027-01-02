@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Taps the map in the firmware simulator: the whole route, and back; and zooms out as far as it goes.
+"""The key for the whole route in the firmware simulator: there and back; a tap on the map does nothing; and the zoom out as far as it goes.
 
     make wholeroute-page-test      (builds build/appsim first; not part of `make check`)
 
@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import editor_page_test as e
 import guide_shots as g
+import phone_page_test as p
 import turn_page_test as t
 
 LOOP = tuple((45.6940 + a, 9.6600 + b) for a, b in ((0, 0), (0.05, 0), (0.05, 0.05), (0.02, 0.05)))   # 5.6 km up, 3.9 km right, 3.3 km down
@@ -29,8 +30,34 @@ def view(raw): return [g.px(raw, x, y) for y in range(*MAP) for x in range(0, 24
 def recenter(raw): return e.blue(raw, 70, 90, 220, 240) > 0.5 or sum(1 for x in range(68, 78) if g.px(raw, x, 230)[2] > 27 and g.px(raw, x, 230)[0] < 12) > 5
 
 
+def give_key(s):                                       # from Home, Settings > Buttons: during a ride, power key: Whole route
+    s.tap(g.SETTINGS, g.HOME_Y)
+    for _ in range(4):
+        s.drag(120, 280, 120, 60)
+    p.at_rest(s)
+    s.tap(120, 227)
+    p.at_rest(s)
+    s.tap(120, 247)
+    p.at_rest(s)
+    s.tap(120, 306)
+    for _ in range(3):
+        s.key(1)
+
+
+def ride(s):
+    s.cmd("t 1")
+    s.wait(50)                                         # boot screen
+    s.english()
+    for _ in range(2):                                 # Next, Next: Home
+        s.tap(120, 282)
+    give_key(s)
+    s.key(2)                                           # the ride starts
+    s.cmd("r")
+    s.cmd("v 40")
+
+
 def begin(s):
-    t.ride_pair(s, None)
+    ride(s)
     t.to_map(s)
     s.until("the usual map", usual)
 
@@ -39,13 +66,19 @@ def bar(raw):                                          # the length of the scale
     return max(sum(1 for x in range(8, 90) if max(g.px(raw, x, y)[::2]) < 8) for y in range(245, 252))
 
 
-def tap(s): s.press(150, 150)
+def key(s): s.key(0)
 
 
 def there_and_back(s):
     begin(s)
-    tap(s)
+    s.press(150, 150)
+    s.wait(30)
+    assert usual(s.step()), "a tap on the map did something"
+    key(s)
     s.until("the whole route", whole, 60)
+    s.press(150, 150)
+    s.wait(30)
+    assert whole(s.step()), "a tap on the whole route did something"
     s.shot_to("whole")
     a = s.step()
     s.cmd("v 100")
@@ -59,35 +92,35 @@ def there_and_back(s):
     s.wait(60)
     assert whole(s.step()), "gone with the resume"
     assert view(s.step()) != view(a), "nothing moved"
-    tap(s)
+    key(s)
     s.until("the usual map again", usual, 60)
     s.shot_to("back")
     s.tap(20, 50)                                      # the compass: north up, then the whole route and back by the compass
-    tap(s)
+    key(s)
     s.until("the whole route again", whole, 60)
     s.tap(20, 50)
     s.until("back by the compass", usual, 60)
 
 
-def drag(s):                                           # a drag is no tap, in both views; from a dragged map the way back is to the rider
+def drag(s):                                           # a drag moves only the usual map; from a dragged map the way back is to the rider
     begin(s)
     s.cmd("v 0")
     s.drag(150, 100, 150, 180)
     s.until("dragged, with Recenter", recenter, 60)
     assert not whole(s.step())
-    tap(s)
+    key(s)
     s.until("the whole route", lambda r: whole(r) and not recenter(r), 60)
     s.drag(150, 100, 150, 180)
     s.wait(20)
     assert whole(s.step()) and not recenter(s.step()), "the drag did something"
-    tap(s)
+    key(s)
     s.until("the usual map, not dragged", lambda r: usual(r) and not recenter(r), 60)
 
 
 def other_page(s):                                     # another page and back: the usual map, with its buttons
     begin(s)
     s.cmd("v 0")
-    tap(s)
+    key(s)
     s.until("the whole route", whole, 60)
     s.key(1)
     s.until("another page", lambda r: not whole(r), 60)
@@ -95,8 +128,21 @@ def other_page(s):                                     # another page and back: 
         s.key(1)
         s.wait(10)
         if usual(s.step()):
+            break
+    else:
+        raise AssertionError("the usual map did not come back")
+    s.key(1)
+    s.until("a page without the map", lambda r: not buttons(r), 60)
+    key(s)                                             # there it does nothing, and the map is as usual afterwards
+    s.wait(30)
+    assert not buttons(s.step()) and not whole(s.step()), "the key did something on a page without the map"
+    for _ in range(9):
+        s.key(1)
+        s.wait(10)
+        assert not whole(s.step()), "the whole route came later"
+        if usual(s.step()):
             return
-    raise AssertionError("the usual map did not come back")
+    raise AssertionError("the usual map did not come back again")
 
 
 def far(s):                                            # "-" from 100 m to 5 km and no further; the whole route and back to 5 km
@@ -107,23 +153,23 @@ def far(s):                                            # "-" from 100 m to 5 km 
         s.wait(12)
         assert abs(bar(s.step()) - px) <= 2, "bar of %d px, not %d" % (bar(s.step()), px)
     s.shot_to("5km")
-    tap(s)
+    key(s)
     s.until("the whole route", whole, 60)
-    tap(s)
+    key(s)
     s.until("5 km again", lambda r: buttons(r) and abs(bar(r) - 46) <= 2, 60)
     s.press(220, 198)                                  # "+"
     s.until("closer again", lambda r: abs(bar(r) - 37) <= 2, 60)
 
 
 def no_route(s):                                       # nothing to show: nothing happens
-    t.ride_pair(s, None)
+    ride(s)
     for _ in range(3):
         s.key(1)
     s.until("the map", buttons)
     a = view(s.step())
-    tap(s)
+    key(s)
     s.wait(30)
-    assert view(s.step()) == a, "the tap did something"
+    assert view(s.step()) == a, "the key did something"
 
 
 def run(case, bad):

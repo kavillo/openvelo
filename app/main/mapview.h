@@ -35,6 +35,8 @@ lv_obj_t *mapview_create(lv_obj_t *parent, int32_t y, int32_t w, int32_t h);
  * re-applies the theme colours), detach hides it. Only one page shows it at a time. */
 void mapview_attach(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h);
 void mapview_detach(void);
+/* The whole route, north up, or the usual view again. Nothing without a route or with the map out of sight (LVGL lock held). */
+void mapview_whole_toggle(void);
 bool mapview_owns(const lv_obj_t *obj);   /* a widget of the attached map (a drag there pans, it is no page swipe) */
 void mapview_set_visible(bool visible);   /* the page is shown / hidden */
 void mapview_zoom_by(int delta);

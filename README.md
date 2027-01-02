@@ -35,7 +35,7 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 **Map**
 
 - **Direction on the route**: the line of the route is wider, with white arrows from side to side that show which way to go *(simulator)*. In the original the arrows are very small.
-- **Whole route**: tap the map to see all of it. Zoom out to 5 km on the scale bar.
+- **Whole route**: a button can show all of it during a ride, and the usual map again with a second press *(simulator)*. Choose the button in Settings > Buttons. Zoom out to 5 km on the scale bar.
 - **Long routes**: choosing a route with thousands of points takes much less time: less than 2 seconds instead of more than 9 for a route with 7,000 points and no waypoints.
 - **Way back to the route in cities**: the search reads the road file far less, so it takes less time *(not yet measured on the device)*.
 

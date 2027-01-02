@@ -36,6 +36,7 @@ void ui_key_event(uint8_t key, uint8_t evt);
 bool ui_key_wake(uint8_t key, uint8_t event);   /* wake the screen; true = swallow this key press (all but the power-key hold) */
 void ui_power_init(void (*screen)(bool on), void (*off)(void), bool (*busy)(void));
 void ui_next_page(void);
+void ui_whole_route(void);      /* the map with the whole route, or with the usual view again; nothing on a page without the map */
 /* What the diagnostics page (ov_pages) shows; read with the LVGL lock held. */
 typedef struct {
     uint8_t bat_pct; uint16_t bat_mv;

@@ -1912,6 +1912,13 @@ void ui_next_page(void)
     ui_unlock();
 }
 
+void ui_whole_route(void)
+{
+    ui_lock();
+    mapview_whole_toggle();
+    ui_unlock();
+}
+
 void ui_screen_off(void)
 {
     ui_lock();

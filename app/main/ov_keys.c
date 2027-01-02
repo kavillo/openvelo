@@ -5,7 +5,7 @@
 
 ov_key_do_t ov_key_do(uint8_t key, ov_key_place_t place)
 {
-    static const uint8_t ride[KEYACT_COUNT] = { OV_DO_NONE, OV_DO_PAGE, OV_DO_RIDE, OV_DO_LAP };
+    static const uint8_t ride[KEYACT_COUNT] = { OV_DO_NONE, OV_DO_PAGE, OV_DO_RIDE, OV_DO_LAP, OV_DO_ROUTE };
     static const uint8_t home[KEYHOME_COUNT] = { OV_DO_NONE, OV_DO_RIDE, OV_DO_SCREEN_OFF, OV_DO_CENTER };
     static const uint8_t menu[KEYMENU_COUNT] = { OV_DO_NONE, OV_DO_BACK, OV_DO_HOME, OV_DO_RIDE, OV_DO_SCREEN_OFF, OV_DO_TO_RIDE };
     const app_cfg_t *c = config_get();

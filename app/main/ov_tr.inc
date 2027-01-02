@@ -693,6 +693,7 @@ T("Riavvia", "Restart", "Перезагрузить", "Reiniciar", "Redémarrer"
 T("Inizia corsa", "Start ride", "Начать поездку", "Empezar salida", "Démarrer", "Fahrt starten", "Začít jízdu")
 T("Centro di controllo", "Control centre", "Центр управления", "Centro de control", "Centre de contrôle", "Kontrollzentrum", "Ovládací centrum")
 T("Indietro", "Back", "Назад", "Atrás", "Retour", "Zurück", "Zpět")
+T("Percorso intero", "Whole route", "Весь маршрут", "Ruta completa", "Parcours entier", "Ganze Route", "Celá trasa")
 T("Vai alla corsa", "Go to the ride", "К поездке", "Ir a la salida", "Aller à la sortie", "Zur Fahrt", "Na jízdu")
 T("Vai alla Home", "Go to Home", "На главную", "Ir a Inicio", "Aller à l'Accueil", "Zur Startseite", "Na úvod")
 T("In corsa", "During a ride", "В поездке", "En ruta", "En sortie", "Während der Fahrt", "Při jízdě")

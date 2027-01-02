@@ -14,7 +14,7 @@ The device has three buttons: **Left** and **Right** on the lower edge, **Power*
 | Right | menu | start | start | end the ride |
 | Power | manual lap | screen off | screen off | power off or restart |
 
-The choices are: during a ride *Next page*, *Menu*, *Lap*; on Home *Start ride*, *Screen off*, *Control centre*; on the other pages *Back*, *Go to Home*, *Start ride*, *Screen off*, *Go to the ride*; *No action* everywhere. *Go to the ride* closes every open page at once and shows the ride again; a ride you paused by hand stops at its menu, where you resume it, and with no ride it goes to Home *(tried in the simulator only)*. The holds cannot be changed. Both ask first, and the question appears while you are still holding the button. With the screen off, the first touch or click only lights it again. *Screen off* does nothing while you are riding. Right also closes the menu of the ride. After you tap Pause there, Right always resumes and the other two do nothing.
+The choices are: during a ride *Next page*, *Menu*, *Lap*, *Whole route*; on Home *Start ride*, *Screen off*, *Control centre*; on the other pages *Back*, *Go to Home*, *Start ride*, *Screen off*, *Go to the ride*; *No action* everywhere. *Go to the ride* closes every open page at once and shows the ride again; a ride you paused by hand stops at its menu, where you resume it, and with no ride it goes to Home *(tried in the simulator only)*. The holds cannot be changed. Both ask first, and the question appears while you are still holding the button. With the screen off, the first touch or click only lights it again. *Screen off* does nothing while you are riding. Right also closes the menu of the ride. After you tap Pause there, Right always resumes and the other two do nothing.
 
 These separate choices, the restart and the end-of-ride question during the hold came with version 0.4.0. *(tried indoors on a CC700 Pro, not yet on a real ride)*
 
@@ -46,7 +46,7 @@ Tap a ride for its details: the track on the map, then one card per topic (summa
 
 ## Maps and navigation
 
-Maps: see [maps.md](maps.md). The map page shows your position, your track and the loaded route. *(From version 0.4.0; not yet tried on a ride)* With the map turned in the direction of travel, your position is drawn three quarters of the way down, to show more road ahead; with north up it stays in the middle. Tap the compass to switch between the two. *(Tried in the simulator only)* With a route loaded, tap the map to see the whole route, north up, with your position on it and only the main roads. Tap again to go back; another page brings the usual map back too. A drag still moves the map.
+Maps: see [maps.md](maps.md). The map page shows your position, your track and the loaded route. *(From version 0.4.0; not yet tried on a ride)* With the map turned in the direction of travel, your position is drawn three quarters of the way down, to show more road ahead; with north up it stays in the middle. Tap the compass to switch between the two. *(Tried in the simulator only)* With a route loaded, a button can show the whole route, north up, with your position on it and only the main roads: give it *Whole route* in Settings > Buttons, under "During a ride". Press it again to go back; the compass or another page brings the usual map back too. On a page without the map the button does nothing. A tap on the map does nothing.
 
 | Day | Night |
 |:--:|:--:|

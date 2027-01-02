@@ -17,10 +17,12 @@ void mapnames_point(float x, float y) { (void)x; (void)y; }
 static int32_t route_x[5], route_y[5];
 static float route_cum[5];
 static size_t route_n = 2;
+static const int32_t *long_x, *long_y;   /* instead of the five points */
+static const float *long_cum;
 void route_lock(void) {}
 void route_unlock(void) {}
-size_t route_points(const int32_t **x, const int32_t **y) { *x = route_x; *y = route_y; return route_n; }
-size_t route_profile(const float **cum, const int32_t **ele) { *cum = route_cum; *ele = NULL; return route_n; }
+size_t route_points(const int32_t **x, const int32_t **y) { *x = long_x ? long_x : route_x; *y = long_x ? long_y : route_y; return route_n; }
+size_t route_profile(const float **cum, const int32_t **ele) { *cum = long_x ? long_cum : route_cum; *ele = NULL; return route_n; }
 static ride_mode_t mode;
 ride_mode_t ride_mode(void) { return mode; }
 static uint32_t gen = 1;
@@ -133,10 +135,16 @@ static void test_route(void)
             for (int y = 0; y < H; y++) { n += buf[y * W + x] != BG; arrow |= prio[y * W + x] == P_ARROW; }
             if (!arrow) break;
         }
-        int rw = z == 18 ? 10 : z == 17 ? 8 : z == 16 ? 6 : z == 15 ? 5 : 4;
+        int rw = z == 18 ? 13 : z == 17 ? 11 : z == 16 ? 9 : z == 15 ? 8 : 7;
         assert(x < W && n == span(rw + 2));
         assert(n >= road("highway=primary", (uint8_t)z, &c));
     }
+}
+
+static bool column_has_arrow(int x)
+{
+    for (int y = 0; y < H; y++) if (prio[y * W + x] == P_ARROW) return true;
+    return false;
 }
 
 static int arrow_pixels(int x0, int x1)
@@ -146,10 +154,70 @@ static int arrow_pixels(int x0, int x1)
     return n;
 }
 
-/* Colour of the route at column x, away from the arrows. */
+/* The arrows are white from side to side of the line, never out of it, and point along the route, also when its pieces are short. */
+static void test_arrows(void)
+{
+    static int32_t xs[201], ys[201];
+    static float cum[201];
+    for (int z = 14; z <= MAP_ZOOM_MAX; z++) {
+        int u = 1 << (20 - z), rw = route_width((uint8_t)z);
+        for (int way = -1; way <= 1; way += 2) {
+            for (int i = 0; i <= 200; i++) {             /* a point every 2 pixels, one row up and down */
+                xs[i] = way * (2 * i - 200) * u;
+                ys[i] = (i % 2) * u;
+                cum[i] = (float)i;
+            }
+            long_x = xs; long_y = ys; long_cum = cum; route_n = 201;
+            clear();
+            draw_route(0, 0, (uint8_t)z, 0, 0, 0);
+            long_x = NULL; route_n = 2;
+            int arrows = 0;
+            for (int x0 = 0; x0 < W; x0++) {
+                if (!column_has_arrow(x0) || (x0 && column_has_arrow(x0 - 1))) continue;
+                int x1 = x0, top = H, bottom = 0;
+                while (x1 < W && column_has_arrow(x1)) x1++;
+                if (!x0 || x1 == W) continue;            /* cut by the edge of the screen */
+                float mid = 0, side = 0;
+                int nm = 0, ns = 0;
+                for (int x = x0; x < x1; x++) for (int y = 0; y < H; y++) {
+                    if (prio[y * W + x] != P_ARROW) continue;
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                    if (abs(y - H / 2) <= 1) { mid += x; nm++; }
+                    if (abs(y - H / 2) >= rw / 2 - 1) { side += x; ns++; }
+                }
+                assert(nm && ns && way * (mid / nm - side / ns) > 1);   /* the point is ahead of the sides */
+                assert(bottom - top + 1 >= rw - 1 && bottom - top + 1 <= rw + 2);
+                arrows++;
+            }
+            assert(arrows >= 4);
+        }
+    }
+}
+
+/* A right angle: the outer corner is round, without a notch and without a point. */
+static void test_corner(void)
+{
+    enum { Z = 18, U = 1 << (20 - Z) };
+    route_n = 3;
+    route_x[0] = -100 * U; route_x[1] = route_x[2] = 0;
+    route_y[0] = route_y[1] = 0; route_y[2] = 100 * U;
+    route_cum[1] = 100; route_cum[2] = 200;
+    clear();
+    draw_route(0, 0, Z, 0, 0, 0);
+    float r = route_width(Z) / 2.0f;
+    for (int y = -10; y <= 0; y++) for (int x = 0; x <= 10; x++) {
+        int at = prio[(H / 2 + y) * W + W / 2 + x];
+        if (hypotf(x, y) < r - 1) assert(at >= P_ROUTE);
+        if (hypotf(x, y) > r + 1) assert(at < P_ROUTE);
+    }
+    route_n = 2;
+}
+
+/* Colour of the route at column x, or at the first one after it that is away from the arrows and their soft edges. */
 static uint16_t route_at(int x)
 {
-    while (prio[H / 2 * W + x] == P_ARROW) x++;
+    for (int k = -2; k <= 2; k++) if (prio[H / 2 * W + x + k] == P_ARROW) return route_at(x + 1);
     return buf[H / 2 * W + x];
 }
 
@@ -183,7 +251,7 @@ static void test_ridden(void)
         route_cum[2] = 480;
         clear();
         draw_route(0, 0, Z, 0, 0, 100);                                  /* going: the road behind comes back later */
-        assert(route_at(6) == again && route_at(50) == again && route_at(110) == blue && route_at(200) == blue);
+        assert(route_at(12) == again && route_at(50) == again && route_at(110) == blue && route_at(200) == blue);
         clear();
         draw_route(0, 0, Z, 0, 0, 0);                                    /* the arrows of the next passage only */
         assert(arrow_pixels(8, 230) == once);
@@ -426,6 +494,8 @@ int main(void)
     test_roads();
     test_snapshot_filter();
     test_route();
+    test_arrows();
+    test_corner();
     test_ridden();
     test_done();
     test_joints();

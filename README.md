@@ -34,6 +34,7 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 
 **Map**
 
+- **Direction on the route**: the line of the route is wider, with white arrows from side to side that show which way to go *(simulator)*. In the original the arrows are very small.
 - **Whole route**: tap the map to see all of it. Zoom out to 5 km on the scale bar.
 
 | Whole route |

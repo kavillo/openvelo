@@ -504,6 +504,51 @@ static void draw_line(float x0, float y0, float x1, float y1, uint16_t c, int wi
     draw_dashed(x0, y0, x1, y1, c, width, prio, 0, 0, NULL);
 }
 
+/* A disc for the bends of a line `width` pixels wide. Its cover is worked out once: a route has thousands of bends. */
+#define DISC_R 10
+typedef struct { int width, r; uint8_t cover[2 * DISC_R + 1][2 * DISC_R + 1]; } disc_t;
+
+static void disc_make(disc_t *d, int width)
+{
+    d->width = width;
+    d->r = LV_MIN(DISC_R, width / 2 + 1);
+    for (int y = -d->r; y <= d->r; y++)
+        for (int x = -d->r; x <= d->r; x++)
+            d->cover[y + d->r][x + d->r] = (uint8_t)(LV_CLAMP(0.0f, width / 2.0f + 0.5f - hypotf(x, y), 1.0f) * 255);
+}
+
+static void draw_disc(const disc_t *d, int x, int y, uint16_t c, uint8_t prio)
+{
+    if (x < -d->r || y < -d->r || x >= s_w + d->r || y >= s_h + d->r) return;
+    for (int j = -d->r; j <= d->r; j++)
+        for (int i = -d->r; i <= d->r; i++) put_aa(x + i, y + j, c, prio, d->cover[j + d->r][i + d->r]);
+}
+
+/* A piece of a wide line, cut square at its ends: with a disc at every bend the line has round corners. draw_line() cuts
+ * along the rows or the columns, which leaves points and notches on a wide line of short pieces. */
+static void draw_piece(float x0, float y0, float x1, float y1, uint16_t c, int width, uint8_t prio)
+{
+    float dx = x1 - x0, dy = y1 - y0, len = hypotf(dx, dy), r = width / 2.0f, m = r + 1;
+    if (len <= 0) return;
+    dx /= len; dy /= len;
+    int ya = LV_MAX(0, (int)floorf(fminf(y0, y1) - m)), yb = LV_MIN(s_h - 1, (int)ceilf(fmaxf(y0, y1) + m));
+    int xa = LV_MAX(0, (int)floorf(fminf(x0, x1) - m)), xb = LV_MIN(s_w - 1, (int)ceilf(fmaxf(x0, x1) + m));
+    for (int py = ya; py <= yb; py++) {
+        int from = xa, to = xb;
+        if (fabsf(dy) > 0.01f) {                 /* only the pixels of this row near the line */
+            float mid = x0 + (py - y0) * dx / dy, half = m / fabsf(dy);
+            from = (int)fmaxf((float)xa, floorf(mid - half));
+            to = (int)fminf((float)xb, ceilf(mid + half));
+        }
+        float along = (from - x0) * dx + (py - y0) * dy, across = (py - y0) * dx - (from - x0) * dy;
+        for (int px = from; px <= to; px++, along += dx, across -= dy) {
+            if (along < -0.5f || along > len + 0.5f) continue;
+            float cover = m - 0.5f - fabsf(across);
+            put_aa(px, py, c, prio, cover >= 1 ? 255 : (int)(cover * 255));
+        }
+    }
+}
+
 static const style_t *style_for_tag(const char *tag)
 {
     for (size_t i = 0; i < sizeof k_styles / sizeof k_styles[0]; i++) {
@@ -743,7 +788,8 @@ static int line_width(const style_t *st, uint8_t zoom)
 }
 
 /* The route and the way back to it: never thinner than the widest road. */
-static int route_width(uint8_t zoom) { return zoom >= 18 ? 10 : zoom >= 17 ? 8 : zoom >= 16 ? 6 : zoom >= 15 ? 5 : 4; }
+/* Wide enough for its arrows, which go from side to side (draw_arrows). */
+static int route_width(uint8_t zoom) { return zoom >= 18 ? 13 : zoom >= 17 ? 11 : zoom >= 16 ? 9 : zoom >= 15 ? 8 : 7; }
 
 static void way_cb(const mapfile_way_t *w, void *ctx)
 {
@@ -1069,24 +1115,73 @@ static float route_done_m(void)
     return done;
 }
 
-/* Direction arrows already drawn: where the route uses a road again, only those of the next passage are shown. */
+/* Direction arrows of the route. Where it uses a road again, only those of the next passage are shown. */
 #define ARROW_STEP 40        /* pixels along the route */
+#define ARROW_HALF 5         /* an arrow points from this many pixels before its place to as many after it: steady on a road of short pieces */
 #define ARROW_MAX  128
-typedef struct { int n; struct { int16_t x, y; } at[ARROW_MAX]; } arrows_t;
+typedef struct {
+    int n;
+    struct { float x, y, ux, uy; } at[ARROW_MAX];
+    int stage;               /* the next of: pixels before the place, the place, pixels after it */
+    float left;              /* pixels to there */
+    float x0, y0, x, y;      /* those already passed */
+    bool ridden;             /* the place is on the ridden part */
+} arrows_t;
 
-/* One arrow at (x, y) pointing along the unit vector (ux, uy). */
-static void route_arrow(arrows_t *a, int x, int y, float ux, float uy, int rw)
+static void arrow_add(arrows_t *a, float x, float y, float ux, float uy, int rw)
 {
-    if (x < 0 || y < 0 || x >= s_w || y >= s_h || a->n == ARROW_MAX) return;
+    if (x < -rw || y < -rw || x >= s_w + rw || y >= s_h + rw || a->n == ARROW_MAX) return;
     for (int i = 0; i < a->n; i++) {
         float ex = a->at[i].x - x, ey = a->at[i].y - y;
         if (fabsf(ex * ux + ey * uy) <= ARROW_STEP / 2 + 1 && fabsf(ex * uy - ey * ux) <= rw) return;
     }
-    a->at[a->n].x = (int16_t)x;
-    a->at[a->n++].y = (int16_t)y;
-    for (int side = -1; side <= 1; side += 2) {   /* chevron pointing forward */
-        draw_line(x, y, x - (int)lroundf(ux * 3 - side * uy * 3), y - (int)lroundf(uy * 3 + side * ux * 3),
-                  RGB(0xff, 0xff, 0xff), 1, P_ARROW);
+    a->at[a->n].x = x; a->at[a->n].y = y;
+    a->at[a->n].ux = ux; a->at[a->n++].uy = uy;
+}
+
+/* Goes along one piece of the route, `len` pixels long and ridden up to `done`, and finds the places of its arrows. */
+static void arrows_along(arrows_t *a, float x0, float y0, float x1, float y1, float len, float done, int rw)
+{
+    float at = 0;
+    while (len > 0 && at + a->left <= len) {
+        at += a->left;
+        float x = x0 + (x1 - x0) * at / len, y = y0 + (y1 - y0) * at / len;
+        if (a->stage == 0) {
+            a->x0 = x; a->y0 = y;
+        } else if (a->stage == 1) {
+            a->x = x; a->y = y;
+            a->ridden = at < done;
+        } else if (!a->ridden) {
+            float dx = x - a->x0, dy = y - a->y0, l = hypotf(dx, dy);
+            if (l >= ARROW_HALF) arrow_add(a, a->x, a->y, dx / l, dy / l, rw);   /* less: the route turns back here */
+        }
+        a->stage = (a->stage + 1) % 3;
+        a->left = a->stage ? ARROW_HALF : ARROW_STEP - 2 * ARROW_HALF;
+    }
+    a->left -= len - at;
+}
+
+/* Distance from (px, py) to the piece of line between a and b. */
+static float line_distance(float px, float py, float ax, float ay, float bx, float by)
+{
+    float dx = bx - ax, dy = by - ay, t = LV_CLAMP(0.0f, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 1.0f);
+    return hypotf(px - ax - t * dx, py - ay - t * dy);
+}
+
+/* White, from side to side of the line and never out of it. */
+static void draw_arrows(const arrows_t *a, int rw)
+{
+    const float h = rw / 2.0f + 1;
+    const int box = (int)h + 4;
+    for (int i = 0; i < a->n; i++) {
+        float x = a->at[i].x, y = a->at[i].y, ux = a->at[i].ux, uy = a->at[i].uy;
+        for (int py = LV_MAX(0, (int)y - box); py <= LV_MIN(s_h - 1, (int)y + box); py++)
+            for (int px = LV_MAX(0, (int)x - box); px <= LV_MIN(s_w - 1, (int)x + box); px++) {
+                if (s_prio[py * s_w + px] < P_ROUTE) continue;
+                float ahead = (px - x) * ux + (py - y) * uy, across = fabsf((py - y) * ux - (px - x) * uy);
+                float d = line_distance(ahead, across, h / 2, 0, -h / 2, h) - 1.6f;
+                put_aa(px, py, RGB(0xff, 0xff, 0xff), P_ARROW, (int)(LV_CLAMP(0.0f, 0.5f - d, 1.0f) * 255));
+            }
     }
 }
 
@@ -1129,7 +1224,7 @@ static void draw_ahead(ahead_t *a, float x0, float y0, float x1, float y1, int r
         a->off = a->over ? 0 : a->off + len / n;
         if (a->off > LEAD_OFF) a->lead = false;
         uint16_t c = a->over && !a->lead ? (s_dark ? k_again_dark : k_again_light) : (s_dark ? k_route_dark : k_route_light);
-        draw_line(x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy, c, rw, P_ROUTE);
+        draw_piece(x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy, c, rw, P_ROUTE);
     }
 }
 
@@ -1163,44 +1258,57 @@ static void draw_route(double cx20, double cy20, uint8_t zoom, double dx, double
     float scale = ldexpf(1.0f, (int)zoom - 20);
     uint16_t grey = s_dark ? k_trail_dark : k_trail_light;
     int px = 0, py = 0, rw = route_width(zoom);
-    float run = 0;               /* pixels since the last direction arrow */
-    arrows.n = 0;
+    disc_t casing, bend;
+    disc_make(&casing, rw + 2);
+    disc_make(&bend, rw);
+    arrows = (arrows_t){ .left = ARROW_STEP - ARROW_HALF };
     ahead_t ahead = { .lead = true, .over = true };
     bool rider = false;          /* passed */
+    size_t from = 0;             /* the point at (px, py) */
     for (size_t i = 0; i < n; i++) {
         int sx, sy;
         screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
-        if (i && (sx != px || sy != py || i == n - 1)) {
+        if (i && i < n - 1 && abs(sx - px) + abs(sy - py) < 3) continue;   /* too near to see: the next one tells more */
+        if (i) {
             float len = hypotf((float)(sx - px), (float)(sy - py));
-            float seg = cum[i] - cum[i - 1], t = seg > 0 ? (done_m - cum[i - 1]) / seg : done_m >= cum[i];
+            float seg = cum[i] - cum[from], t = seg > 0 ? (done_m - cum[from]) / seg : done_m >= cum[i];
             t = LV_CLAMP(0.0f, t, 1.0f);           /* the part of this piece already ridden */
             float mx = px + t * (sx - px), my = py + t * (sy - py);
-            draw_line(px, py, sx, sy, RGB(0xff, 0xff, 0xff), rw + 2, P_ROUTE_CASING);
-            if (t > 0) draw_line(px, py, mx, my, grey, rw, P_ROUTE);
+            draw_piece(px, py, sx, sy, RGB(0xff, 0xff, 0xff), rw + 2, P_ROUTE_CASING);
+            draw_disc(&casing, sx, sy, RGB(0xff, 0xff, 0xff), P_ROUTE_CASING);
+            if (t > 0) draw_piece(px, py, mx, my, grey, rw, P_ROUTE);
             if (t < 1 && !rider) {
                 rider = true;
                 if (done_m > 0 && (mx < 0 || my < 0 || mx >= s_w || my >= s_h))
                     ahead.over = ahead_ridden(x, y, cum, n, done_m, rw / scale);
             }
             if (t < 1) draw_ahead(&ahead, mx, my, sx, sy, rw);
-            for (float at = ARROW_STEP - run; len > 0 && at <= len; at += ARROW_STEP) {
-                if (t >= 1 || at < t * len) continue;
-                float ux = (sx - px) / len, uy = (sy - py) / len;
-                route_arrow(&arrows, px + (int)lroundf(ux * at), py + (int)lroundf(uy * at), ux, uy, rw);
-            }
-            run = fmodf(run + len, ARROW_STEP);
+            arrows_along(&arrows, px, py, sx, sy, len, t * len, rw);
         }
         px = sx;
         py = sy;
+        from = i;
     }
-    /* start (green) and end (red) squares */
+    /* after the whole line, because draw_ahead looks at its pixels: round corners, each in the colour of its place; then the arrows */
+    for (size_t i = 0; i + 1 < n; i++) {
+        int sx, sy;
+        screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
+        if (i && abs(sx - px) + abs(sy - py) < 3) continue;   /* the same points as above */
+        px = sx;
+        py = sy;
+        if (!i || sx < 0 || sy < 0 || sx >= s_w || sy >= s_h || s_prio[sy * s_w + sx] != P_ROUTE) continue;
+        draw_disc(&bend, sx, sy, s_back[sy * s_w + sx], P_ROUTE);
+    }
+    draw_arrows(&arrows, rw);
+    /* start (green) and end (red) squares, a little wider than the line */
     if (n) {
+        const int half = rw / 2 + 2;
         for (int k = 0; k < 2; k++) {
             size_t i = k ? n - 1 : 0;
             int sx, sy;
             screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
             uint16_t mc = k ? RGB(0xe0, 0x30, 0x30) : RGB(0x30, 0xb0, 0x40);
-            for (int yy = -4; yy <= 4; yy++) for (int xx = -4; xx <= 4; xx++) put_px(sx + xx, sy + yy, mc, P_OVERLAY);
+            for (int yy = -half; yy <= half; yy++) for (int xx = -half; xx <= half; xx++) put_px(sx + xx, sy + yy, mc, P_OVERLAY);
         }
     }
     route_unlock();
@@ -1215,12 +1323,17 @@ static void draw_back(double cx20, double cy20, uint8_t zoom, double dx, double 
     float scale = ldexpf(1.0f, (int)zoom - 20);
     int rw = route_width(zoom);
     for (int pass = 0; pass < 2; pass++) {   /* a dark edge first: main roads are yellow too */
-        int px = 0, py = 0;
+        int px = 0, py = 0, w = pass ? rw + 1 : rw + 5;
+        uint16_t c = pass ? RGB(0xff, 0xb0, 0x00) : RGB(0x14, 0x18, 0x1d);
+        disc_t bend;
+        disc_make(&bend, w);
         for (size_t i = 0; i < n; i++) {
             int sx, sy;
             screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
-            if (i && (sx != px || sy != py))
-                draw_line(px, py, sx, sy, pass ? RGB(0xff, 0xb0, 0x00) : RGB(0x14, 0x18, 0x1d), pass ? rw + 1 : rw + 5, P_OVERLAY);
+            if (i && (sx != px || sy != py)) {
+                draw_piece(px, py, sx, sy, c, w, P_OVERLAY);
+                draw_disc(&bend, sx, sy, c, P_OVERLAY);
+            }
             px = sx;
             py = sy;
         }

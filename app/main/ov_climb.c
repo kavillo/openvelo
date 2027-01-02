@@ -7,6 +7,8 @@
 #include "ov_climb.h"
 #include "ovclimb.h"
 #include "ovgpx.h"
+#include "ov_near.h"
+#include "ov_readbuf.h"
 
 #define MAX_CLIMBS 128
 #define MAX_POINTS 64
@@ -148,6 +150,7 @@ int ov_climb_waypoints(const char *path)
     if (!s_n) return 0;
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
+    void *io = ov_readbuf(f);
     ovg_t *g = malloc(sizeof *g);                        /* large (index of the file): only while reading */
     ov_waypoint_t *w = malloc(sizeof *w);
     ov_climb_wpt_t *list = malloc(OV_WPT_MAX * sizeof *list);   /* filled here, published when complete */
@@ -174,6 +177,7 @@ int ov_climb_waypoints(const char *path)
     free(w);
     free(g);
     fclose(f);
+    free(io);
     return result;
 }
 
@@ -199,14 +203,14 @@ bool ov_climb_load(const int32_t *x20, const int32_t *y20, const float *cum_m, c
         unload();
         return false;
     }
-    const double world = 268435456.0, pi = 3.14159265358979323846;   /* 256 px << 20 */
+    ov_near_t near = { 0 };
     for (size_t i = 0; i < n; i++) {
         float cm = cum_m[i] * 100.0f;
         s_dist[i] = cm > 0 ? (uint32_t)cm : 0;
         if (i && s_dist[i] < s_dist[i - 1]) s_dist[i] = s_dist[i - 1];
         s_ele[i] = ele_cm[i];
-        s_lon[i] = (int32_t)((x20[i] / world * 360 - 180) * 1e7);
-        s_lat[i] = (int32_t)(atan(sinh(pi * (1 - 2 * (y20[i] / world)))) * 180 / pi * 1e7);
+        s_lon[i] = (int32_t)((x20[i] * (360 / OV_NEAR_PX) - 180) * 1e7);
+        s_lat[i] = (int32_t)(ov_near_py_to_lat(&near, y20[i]) * 1e7);
         if (!i || s_lat[i] < s_track.min_lat) s_track.min_lat = s_lat[i];
         if (!i || s_lat[i] > s_track.max_lat) s_track.max_lat = s_lat[i];
         if (!i || s_lon[i] < s_track.min_lon) s_track.min_lon = s_lon[i];

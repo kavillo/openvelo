@@ -5,6 +5,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include "ov_readbuf.h"
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #define BIG_ALLOC(n) heap_caps_malloc((n), MALLOC_CAP_SPIRAM)
@@ -13,7 +15,9 @@
 #endif
 
 #define CACHE_TILES 32
-#define CACHE_BYTES (900 * 1024)
+#define CACHE_BYTES (3 * 1024 * 1024)   /* while searching. The blocks of a city are up to 400 KB each and the search goes to and fro
+                                         * among the four around a corner: with less it reads the same ones again and again */
+#define KEEP_BYTES  (900 * 1024)        /* kept for the next search */
 #define VISIT_SLOTS 32768u              /* power of two; the search gives up at 3/4 */
 #define HEAP_MAX    32768
 #define CELL_LAT    200                 /* microdegrees: about 22 m, the cells that mark the track */
@@ -49,7 +53,8 @@ struct ov_router {
     int32_t lat0, lon0, dlat, dlon;
     uint32_t *off;
     tile_t cache[CACHE_TILES];
-    uint32_t clock, cached_bytes;
+    uint32_t clock, cached_bytes, read_bytes;
+    uint8_t *io;                        /* read buffer, internal memory; only while searching */
     visit_t *visit;
     uint32_t nvisit;
     item_t *heap;
@@ -137,6 +142,48 @@ void ov_router_close(ov_router_t *r)
     free(r);
 }
 
+uint32_t ov_router_read_bytes(const ov_router_t *r) { return r->read_bytes; }
+
+/* Not through stdio, which reads 128 bytes at a time here. */
+static bool read_at(ov_router_t *r, uint32_t off, uint8_t *dst, uint32_t n)
+{
+    const int fd = fileno(r->f);
+    if (lseek(fd, (off_t)off, SEEK_SET) < 0) return false;
+    r->read_bytes += n;
+    uint32_t want = r->io ? OV_READBUF - off % 512 : n;    /* then whole sectors */
+    while (n) {
+        if (want > n) want = n;
+        ssize_t got = read(fd, r->io ? r->io : dst, want);
+        if (got <= 0) return false;
+        if (r->io) memcpy(dst, r->io, (size_t)got);
+        dst += got;
+        n -= (uint32_t)got;
+        want = r->io ? OV_READBUF : n;
+    }
+    return true;
+}
+
+/* Lets go of the blocks used longest ago until they take `most` bytes. False: nothing left to let go. */
+static bool shrink(ov_router_t *r, uint32_t most)
+{
+    while (r->cached_bytes > most) {
+        tile_t *old = NULL;
+        for (int i = 0; i < CACHE_TILES; i++)
+            if (r->cache[i].data && (!old || r->cache[i].used < old->used)) old = &r->cache[i];
+        if (!old) return false;
+        drop(r, old);
+    }
+    return true;
+}
+
+/* Memory for a block; when there is none left, older blocks make room. */
+static uint8_t *room(ov_router_t *r, size_t n)
+{
+    uint8_t *p;
+    while (!(p = BIG_ALLOC(n)) && r->cached_bytes) shrink(r, r->cached_bytes - 1);
+    return p;
+}
+
 /* The returned tile stays valid until the next call. NULL: empty, damaged or no memory. */
 static const tile_t *tile(ov_router_t *r, uint32_t id)
 {
@@ -151,14 +198,9 @@ static const tile_t *tile(ov_router_t *r, uint32_t id)
     uint32_t bytes = r->off[id + 1] - r->off[id];
     if (bytes < 8 || bytes > CACHE_BYTES) return NULL;
     drop(r, slot);
-    while (r->cached_bytes + bytes > CACHE_BYTES) {
-        tile_t *old = NULL;
-        for (int i = 0; i < CACHE_TILES; i++)
-            if (r->cache[i].data && (!old || r->cache[i].used < old->used)) old = &r->cache[i];
-        drop(r, old);
-    }
-    uint8_t *d = BIG_ALLOC(bytes);
-    if (!d || fseek(r->f, (long)r->off[id], SEEK_SET) || fread(d, 1, bytes, r->f) != bytes) { free(d); return NULL; }
+    shrink(r, CACHE_BYTES - bytes);
+    uint8_t *d = room(r, bytes);
+    if (!d || !read_at(r, r->off[id], d, bytes)) { free(d); return NULL; }
     uint16_t nn, ne;
     uint32_t ns;
     memcpy(&nn, d, 2);
@@ -168,7 +210,7 @@ static const tile_t *tile(ov_router_t *r, uint32_t id)
     /* the node table may end on a 2 byte boundary: move edges and shape to a 4 byte one */
     size_t eat = (8 + nodes + 3) & ~(size_t)3;
     if (8 + nodes + edges + (size_t)ns * 4 != bytes) { free(d); return NULL; }
-    uint8_t *a = BIG_ALLOC(eat + edges + (size_t)ns * 4);
+    uint8_t *a = room(r, eat + edges + (size_t)ns * 4);
     if (!a) { free(d); return NULL; }
     memcpy(a, d, 8 + nodes);
     memcpy(a + eat, d + 8 + nodes, edges + (size_t)ns * 4);
@@ -368,6 +410,8 @@ int ov_router_back(ov_router_t *r, ov_pt_t from, float course, const ov_pt_t *tr
     r->visit = BIG_ALLOC(VISIT_SLOTS * sizeof *r->visit);
     r->heap = BIG_ALLOC(HEAP_MAX * sizeof *r->heap);
     r->cells = NULL;
+    r->io = OV_READBUF_ALLOC(OV_READBUF);
+    r->read_bytes = 0;
     if (!r->visit || !r->heap || !mark_track(r, track, ntrack)) goto done;
     for (uint32_t i = 0; i < VISIT_SLOTS; i++) r->visit[i].key = NONE;
     r->nvisit = 0;
@@ -503,6 +547,9 @@ int ov_router_back(ov_router_t *r, ov_pt_t from, float course, const ov_pt_t *tr
     out[o++] = line.p[line.n - 1];
     result = o;
 done:
+    shrink(r, KEEP_BYTES);
+    free(r->io);
+    r->io = NULL;
     free(scratch);
     free(line.p);
     free(r->visit);

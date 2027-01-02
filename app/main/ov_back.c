@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "config.h"
 #include "gps.h"
@@ -15,6 +16,7 @@
 #include "mapview.h"
 #include "ov_back.h"
 #include "ov_mapfiles.h"
+#include "ov_near.h"
 #include "ov_profile.h"
 #include "ov_router.h"
 #include "ov_store.h"
@@ -111,9 +113,10 @@ static ov_pt_t *ahead(float from_m, float to_m, size_t *count)
      * so the GPS task and the progress card do not wait for it */
     for (size_t i = first; p && i < n; i++) p[i - first] = (ov_pt_t){ x[i], y[i] };
     route_unlock();
+    ov_near_t near = { 0 };
     for (size_t i = 0; p && i < n - first; i++) {
         int32_t px = p[i].lat, py = p[i].lon;
-        p[i] = (ov_pt_t){ (int32_t)lround(mapfile_py_to_lat(py, 20) * 1e6), (int32_t)lround(mapfile_px_to_lon(px, 20) * 1e6) };
+        p[i] = (ov_pt_t){ (int32_t)lround(ov_near_py_to_lat(&near, py) * 1e6), (int32_t)lround(mapfile_px_to_lon(px, 20) * 1e6) };
     }
     *count = p ? n - first : 0;
     return p;
@@ -124,6 +127,7 @@ static int compute(ov_router_t *r, const gps_fix_t *fix, float from_m)
     ov_pt_t *out = heap_caps_malloc(PTS * sizeof *out, MALLOC_CAP_SPIRAM);
     float len = 0, lo, hi;
     int got = 0;
+    const int64_t t0 = esp_timer_get_time();
     ov_back_window(from_m, &lo, &hi);
     /* first only the stretch near where the route was followed; if that fails (not for lack of a road), all of it from there on */
     for (int pass = 0; pass < 2 && out; pass++) {
@@ -135,6 +139,8 @@ static int compute(ov_router_t *r, const gps_fix_t *fix, float from_m)
         heap_caps_free(track);
         if (got >= 2 || got == OV_ROUTER_NO_ROAD || hi >= route_length_m()) break;   /* nothing wider to try when the window reaches the end */
     }
+    ESP_LOGI("ov_back", "way back: %d, %.0f m, %lu KB read, %d ms", got, (double)len, (unsigned long)(ov_router_read_bytes(r) / 1024),
+             (int)((esp_timer_get_time() - t0) / 1000));
     s_fail = got >= 2 ? OV_BACK_OK : got == OV_ROUTER_NO_ROAD ? OV_BACK_NO_ROAD : OV_BACK_OTHER;
     if (got >= 2) {
         float m_per_px = (float)(156543.03392 * cos(fix->lat * M_PI / 180.0) / (1 << 20));

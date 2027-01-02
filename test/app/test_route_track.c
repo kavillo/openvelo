@@ -364,6 +364,25 @@ static void reading(void)
     expect("no route, no places", !route_has_waypoints());
 }
 
+/* The quick conversions around a near place (ov_near.h) against the full ones. */
+static void near_places(void)
+{
+    double px = 0, deg = 0;
+    for (double at = -84; at <= 84; at += 0.7) {
+        ov_near_t to = { 0 }, back = { 0 };
+        double lat = at;
+        for (int i = 0; i < 400; i++) {
+            lat += (rand() % 1000 - 480) * 1e-6;
+            if (i == 200) lat = -lat;                    /* a jump: a new place */
+            const double y = mapfile_lat_to_py(lat, 20);
+            px = fmax(px, fabs(ov_near_lat_to_py(&to, lat) - y));
+            deg = fmax(deg, fabs(ov_near_py_to_lat(&back, y) - lat));
+        }
+    }
+    expect("latitude to pixels, within a hundredth", px < 0.01);
+    expect("pixels to latitude, within 1e-8 degrees", deg < 1e-8);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -371,6 +390,7 @@ int main(int argc, char **argv)
     srand(1);
     float a;
     reading();
+    near_places();
 
     /* out and back on one road, the return 4 m to the side, as tracks are */
     static const pt_t oab[] = { { 0, 0 }, { 2000, 0 }, { 2000, 4 }, { 0, 4 } };

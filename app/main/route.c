@@ -22,6 +22,8 @@
 #include "fitread.h"
 #include "tracklog.h"
 #include "ov_vroute.h"
+#include "ov_near.h"
+#include "ov_readbuf.h"
 
 static const char *TAG = "route";
 
@@ -79,6 +81,7 @@ typedef struct {
     unsigned stride, skip;     /* decimation: keep one point in `stride` */
     uint32_t total;
     double last_lat, last_lon;
+    ov_near_t near;
     int32_t last_ele;          /* of the latest point, cm, INT32_MIN = none */
     double len_m;
     int32_t min_lat, min_lon, max_lat, max_lon;
@@ -124,8 +127,8 @@ static void add_point(build_t *b, double lat, double lon)
         b->n /= 2;
         b->stride *= 2;
     }
-    b->x[b->n] = (int32_t)mapfile_lon_to_px(lon, 20);
-    b->y[b->n] = (int32_t)mapfile_lat_to_py(lat, 20);
+    b->x[b->n] = (int32_t)((lon + 180.0) * (OV_NEAR_PX / 360));
+    b->y[b->n] = (int32_t)ov_near_lat_to_py(&b->near, lat);
     if (b->cum) b->cum[b->n] = (float)b->len_m;
     if (b->ele) b->ele[b->n] = INT32_MIN;
     b->last_kept = true;
@@ -271,6 +274,7 @@ static esp_err_t parse_file(const char *name, build_t *b, fit_summary_t *fit)
     bool vr = ov_vroute_is(name);
     char *buf = heap_caps_malloc(vr ? OV_VROUTE_BLOCK : CHUNK + CARRY, MALLOC_CAP_SPIRAM);
     if (!buf) { fclose(f); return ESP_ERR_NO_MEM; }
+    void *io = ov_readbuf(f);
     if (vr) {
         ov_vroute_head_t h;
         int r = ov_vroute_head(f, &h) ? 1 : -1;
@@ -287,6 +291,7 @@ static esp_err_t parse_file(const char *name, build_t *b, fit_summary_t *fit)
         scan(b, buf, &len, true);
     }
     fclose(f);
+    free(io);
     free(buf);
     if (!b->total) {
         ESP_LOGW(TAG, "%s: no track points", name);
@@ -394,6 +399,7 @@ esp_err_t route_scan(const char *name, size_t max_points, route_info_t *info)
 struct route_scan {
     build_t b;
     FILE *f;
+    void *io;                  /* its read buffer */
     char *buf;
     size_t len;
     bool vr;                   /* an original route: read by blocks */
@@ -403,6 +409,7 @@ struct route_scan {
 static void scan_free(route_scan_t *s)
 {
     if (s->f) fclose(s->f);
+    free(s->io);
     free(s->buf);
     free(s->b.x); free(s->b.y); free(s->b.cum); free(s->b.ele);
     free(s);
@@ -417,6 +424,7 @@ route_scan_t *route_scan_begin(const char *name, size_t max_points)
     route_path(name, path, sizeof path);
     s->b.stride = 1;
     s->f = fopen(path, "rb");
+    if (s->f) s->io = ov_readbuf(s->f);
     s->vr = ov_vroute_is(name);
     s->buf = heap_caps_malloc(s->vr ? OV_VROUTE_BLOCK : CHUNK + CARRY, MALLOC_CAP_SPIRAM);
     ov_vroute_head_t h;

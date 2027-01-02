@@ -1063,11 +1063,22 @@ static void scale_bar_update(double lat, uint8_t zoom);
 /* The loaded GPX route on top of the map: points are zoom-20 pixels, the
  * screen is a window at `zoom` around (cx, cy) (zoom-20 pixels too).
  * `dx`, `dy` shift the route like the position when the map is GCJ-02. */
-static void screen_point(double x, double y, double cx20, double cy20, float scale, double dx, double dy,
-                         int *sx, int *sy)
+typedef struct { int32_t x, y; float fx, fy, scale; } screen_t;   /* the middle: whole pixels and the rest */
+
+/* The double arithmetic, slow here, only once for thousands of points. */
+static screen_t screen_of(double cx20, double cy20, uint8_t zoom, double dx, double dy)
 {
-    float fx = (float)(x - cx20 + dx) * scale + s_w / 2.0f;
-    float fy = (float)(y - cy20 + dy) * scale + s_mid_y;
+    const double x = cx20 - dx, y = cy20 - dy;
+    screen_t s = { .x = (int32_t)floor(x), .y = (int32_t)floor(y), .scale = ldexpf(1.0f, (int)zoom - 20) };
+    s.fx = (float)(x - s.x);
+    s.fy = (float)(y - s.y);
+    return s;
+}
+
+static void screen_point(const screen_t *s, int32_t x, int32_t y, int *sx, int *sy)
+{
+    float fx = ((float)(x - s->x) - s->fx) * s->scale + s_w / 2.0f;
+    float fy = ((float)(y - s->y) - s->fy) * s->scale + s_mid_y;
     turn(&fx, &fy);
     *sx = (int)lroundf(fx);
     *sy = (int)lroundf(fy);
@@ -1080,13 +1091,12 @@ static void draw_waypoints(double cx20, double cy20, uint8_t zoom, double dx, do
     if (!wpt) wpt = heap_caps_malloc(OV_WPT_MAX * sizeof *wpt, MALLOC_CAP_SPIRAM);
     if (!wpt) return;             /* tried again at the next render */
     int n = ov_climb_wpts(wpt);
-    float scale = ldexpf(1.0f, (int)zoom - 20);
+    const screen_t at = screen_of(cx20, cy20, zoom, dx, dy);
     uint16_t head = s_dark ? RGB(0xe8, 0xe8, 0xe8) : RGB(0x18, 0x1c, 0x21);
     uint16_t dot = s_dark ? RGB(0x18, 0x1c, 0x21) : RGB(0xff, 0xff, 0xff);
     for (int i = 0; i < n; i++) {
         int sx, sy;
-        screen_point(mapfile_lon_to_px(wpt[i].lon * 1e-7, 20), mapfile_lat_to_py(wpt[i].lat * 1e-7, 20), cx20, cy20,
-                     scale, dx, dy, &sx, &sy);
+        screen_point(&at, (int32_t)mapfile_lon_to_px(wpt[i].lon * 1e-7, 20), (int32_t)mapfile_lat_to_py(wpt[i].lat * 1e-7, 20), &sx, &sy);
         if (sx < -20 || sx > s_w + 20 || sy < -40 || sy > s_h + 20) continue;
         for (int y = sy - 9; y <= sy; y++) {                /* tail: the point is at (sx, sy) */
             int hw = (sy - y) * 6 / 9;
@@ -1255,7 +1265,7 @@ static void draw_route(double cx20, double cy20, uint8_t zoom, double dx, double
     route_lock();
     size_t n = route_points(&x, &y);
     route_profile(&cum, &ele);
-    float scale = ldexpf(1.0f, (int)zoom - 20);
+    const screen_t at = screen_of(cx20, cy20, zoom, dx, dy);
     uint16_t grey = s_dark ? k_trail_dark : k_trail_light;
     int px = 0, py = 0, rw = route_width(zoom);
     disc_t casing, bend;
@@ -1267,7 +1277,7 @@ static void draw_route(double cx20, double cy20, uint8_t zoom, double dx, double
     size_t from = 0;             /* the point at (px, py) */
     for (size_t i = 0; i < n; i++) {
         int sx, sy;
-        screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
+        screen_point(&at, x[i], y[i], &sx, &sy);
         if (i && i < n - 1 && abs(sx - px) + abs(sy - py) < 3) continue;   /* too near to see: the next one tells more */
         if (i) {
             float len = hypotf((float)(sx - px), (float)(sy - py));
@@ -1280,7 +1290,7 @@ static void draw_route(double cx20, double cy20, uint8_t zoom, double dx, double
             if (t < 1 && !rider) {
                 rider = true;
                 if (done_m > 0 && (mx < 0 || my < 0 || mx >= s_w || my >= s_h))
-                    ahead.over = ahead_ridden(x, y, cum, n, done_m, rw / scale);
+                    ahead.over = ahead_ridden(x, y, cum, n, done_m, rw / at.scale);
             }
             if (t < 1) draw_ahead(&ahead, mx, my, sx, sy, rw);
             arrows_along(&arrows, px, py, sx, sy, len, t * len, rw);
@@ -1292,7 +1302,7 @@ static void draw_route(double cx20, double cy20, uint8_t zoom, double dx, double
     /* after the whole line, because draw_ahead looks at its pixels: round corners, each in the colour of its place; then the arrows */
     for (size_t i = 0; i + 1 < n; i++) {
         int sx, sy;
-        screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
+        screen_point(&at, x[i], y[i], &sx, &sy);
         if (i && abs(sx - px) + abs(sy - py) < 3) continue;   /* the same points as above */
         px = sx;
         py = sy;
@@ -1306,7 +1316,7 @@ static void draw_route(double cx20, double cy20, uint8_t zoom, double dx, double
         for (int k = 0; k < 2; k++) {
             size_t i = k ? n - 1 : 0;
             int sx, sy;
-            screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
+            screen_point(&at, x[i], y[i], &sx, &sy);
             uint16_t mc = k ? RGB(0xe0, 0x30, 0x30) : RGB(0x30, 0xb0, 0x40);
             for (int yy = -half; yy <= half; yy++) for (int xx = -half; xx <= half; xx++) put_px(sx + xx, sy + yy, mc, P_OVERLAY);
         }
@@ -1320,7 +1330,7 @@ static void draw_back(double cx20, double cy20, uint8_t zoom, double dx, double 
     const int32_t *x, *y;
     ov_back_lock();
     size_t n = ov_back_points(&x, &y);
-    float scale = ldexpf(1.0f, (int)zoom - 20);
+    const screen_t at = screen_of(cx20, cy20, zoom, dx, dy);
     int rw = route_width(zoom);
     for (int pass = 0; pass < 2; pass++) {   /* a dark edge first: main roads are yellow too */
         int px = 0, py = 0, w = pass ? rw + 1 : rw + 5;
@@ -1329,7 +1339,7 @@ static void draw_back(double cx20, double cy20, uint8_t zoom, double dx, double 
         disc_make(&bend, w);
         for (size_t i = 0; i < n; i++) {
             int sx, sy;
-            screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
+            screen_point(&at, x[i], y[i], &sx, &sy);
             if (i && (sx != px || sy != py)) {
                 draw_piece(px, py, sx, sy, c, w, P_OVERLAY);
                 draw_disc(&bend, sx, sy, c, P_OVERLAY);
@@ -1348,12 +1358,12 @@ static void draw_trail(double cx20, double cy20, uint8_t zoom, double dx, double
     const int32_t *x, *y;
     trail_lock();
     size_t n = trail_points(&x, &y);
-    float scale = ldexpf(1.0f, (int)zoom - 20);
+    const screen_t at = screen_of(cx20, cy20, zoom, dx, dy);
     uint16_t c = s_dark ? k_trail_dark : k_trail_light;
     int px = 0, py = 0;
     for (size_t i = 0; i < n; i++) {
         int sx, sy;
-        screen_point(x[i], y[i], cx20, cy20, scale, dx, dy, &sx, &sy);
+        screen_point(&at, x[i], y[i], &sx, &sy);
         if (i && (sx != px || sy != py || i == n - 1)) draw_line(px, py, sx, sy, c, 3, P_ROUTE_CASING);
         px = sx;
         py = sy;
@@ -1508,6 +1518,19 @@ static bool whole_view(double *lat, double *lon, uint8_t *zoom)
     return true;
 }
 
+/* How long the pictures take, now and then. */
+#define LOG_PICTURES 50
+static void log_times(int ms, int route_us)
+{
+    static int n, sum, most, route;   /* under s_mtx */
+    sum += ms;
+    route += route_us / 100;
+    most = LV_MAX(most, ms);
+    if (++n < LOG_PICTURES) return;
+    ESP_LOGI(TAG, "%d pictures: %d ms each, of which %d.%d the route and the track, %d at most", n, sum / n, route / n / 10, route / n % 10, most);
+    n = sum = most = route = 0;
+}
+
 static void render_task(void *arg)
 {
     snap_job_t job;
@@ -1560,11 +1583,13 @@ again:
         }
         s_snap = false;
         uint32_t route_gen = route_generation() + (ov_back_generation() << 16), trail_gen = trail_generation();
+        const int64_t t_route = esp_timer_get_time();
         draw_trail(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy);
         if (route_loaded()) draw_route(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy,
                                        route_done_m());
         if (route_loaded()) draw_waypoints(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy, !far);
         draw_back(mapfile_lon_to_px(lon, 20), mapfile_lat_to_py(lat, 20), zoom, gcj_dx, gcj_dy);
+        const int route_us = (int)(esp_timer_get_time() - t_route);
         mapnames_draw(s_back, s_prio, P_ROUTE_CASING, s_dark ? RGB(0xe8, 0xe8, 0xe8) : RGB(0x22, 0x22, 0x22), bg);
         float mx = w / 2.0f, my = s_mid_y;
         if (s_panned || whole) {   /* the arrow stays on the real position, which is no longer at its usual place */
@@ -1576,6 +1601,7 @@ again:
         }
         draw_marker_compass(heading, heading_up, mx, my);
         int ms = (int)((esp_timer_get_time() - t0) / 1000);
+        log_times(ms, route_us);
         xSemaphoreGive(s_mtx);
 
         ui_lock();

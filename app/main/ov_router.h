@@ -13,6 +13,7 @@ typedef struct ov_router ov_router_t;
 
 ov_router_t *ov_router_open(const char *path);          /* NULL: no file or not a road graph */
 void ov_router_close(ov_router_t *r);
+uint32_t ov_router_read_bytes(const ov_router_t *r);    /* read from the file by the last ov_router_back() */
 bool ov_router_covers(const char *path, ov_pt_t p);     /* p is inside the rectangle of the file; reads the header only */
 
 /* Calls try_file for the files (n paths, `stride` bytes apart) whose rectangle holds `here`, `first` before the others,

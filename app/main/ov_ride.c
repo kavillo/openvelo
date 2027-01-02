@@ -3,6 +3,7 @@
 #include "units.h"
 #include "board.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "config.h"
 #include "fields.h"
 #include "ov_cell.h"
@@ -46,6 +47,7 @@ static void climb_sync(void)
     if (gen == seen && min == seen_min) return;
     seen = gen;
     seen_min = min;
+    int64_t t0 = esp_timer_get_time();
     ovclimb_set_min((uint32_t)cfg->climb_len_100m * 10000u, (uint32_t)cfg->climb_grad10 * 10u);
     const int32_t *x, *y, *ele;
     const float *cum;
@@ -58,13 +60,14 @@ static void climb_sync(void)
     if (cfg->climb_off) ov_climb_drop_climbs();   /* switched off in Settings: no climbs, no climb page; waypoints stay */
     const ov_track_t *t = ov_climb_track();
     int points = 0;
-    if (t && !route_is_fit(route_name()) && !ov_vroute_is(route_name())) {   /* waypoints are a GPX thing */
+    if (t && route_has_waypoints()) {   /* a GPX thing; the second reading takes seconds, so not for nothing */
         char path[ROUTE_PATH_MAX];
         route_path(route_name(), path, sizeof path);
         points = ov_climb_waypoints(path);
         if (points < 0) ESP_LOGW(TAG, "%s: waypoints not read", path);
     }
-    if (t) ESP_LOGI(TAG, "route: %lu climbs, %d waypoints", (unsigned long)t->climb_count, points < 0 ? 0 : points);
+    if (t) ESP_LOGI(TAG, "route: %lu climbs, %d waypoints, %d ms", (unsigned long)t->climb_count, points < 0 ? 0 : points,
+                    (int)((esp_timer_get_time() - t0) / 1000));
     s_climb_gen++;
 }
 

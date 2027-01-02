@@ -36,6 +36,7 @@ The changes are on the branch [`my-changes`](https://github.com/kavillo/openvelo
 
 - **Direction on the route**: the line of the route is wider, with white arrows from side to side that show which way to go *(simulator)*. In the original the arrows are very small.
 - **Whole route**: tap the map to see all of it. Zoom out to 5 km on the scale bar.
+- **Long routes**: choosing a route with thousands of points takes much less time: about 3 seconds instead of more than 9 for a route with 7,000 points and no waypoints.
 
 | Whole route |
 |:--:|

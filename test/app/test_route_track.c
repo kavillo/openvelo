@@ -331,12 +331,46 @@ static void the_other_way(void)
     expect("  hairpins, slow, bad GPS: never told", !n);
 }
 
+/* The numbers of a GPX file read as atof() does; points of both kinds found in order; places known without a second reading. */
+static void reading(void)
+{
+    static const char *const k[] = { "45.694123\"", "-151.2000001\"", "+9.5\"", "0\"", "-0.000001\"", "7.\"", ".5<", "212.4</ele>",
+                                     "45.123456789012345678\"", "4.5e1\"", "1E-3<", " 45.5\"", "\"", "abc", "1.2.3", "123456789012345678" };
+    bool ok = true;
+    for (size_t i = 0; i < sizeof k / sizeof *k; i++) ok = ok && fabs(number(k[i]) - atof(k[i])) <= 1e-12 * fabs(atof(k[i]));
+    expect("numbers as atof()", ok);
+    for (int i = 0; i < 20000 && ok; i++) {
+        char t[32];
+        double v = (rand() / (double)RAND_MAX - 0.5) * 360;
+        snprintf(t, sizeof t, "%.*f", rand() % 10, v);
+        ok = number(t) == atof(t);
+    }
+    expect("any coordinate as atof()", ok);
+    char mix[] = "<trk><rtept lat=\"1\"/><trkptx<trkpt", *end = mix + strlen(mix);
+    char *a = find_point(mix, end), *b = find_point(a + 1, end), *c = find_point(b + 1, end);
+    expect("points of both kinds, also at the very end", a == mix + 5 && b == strstr(mix, "<trkptx") && c == end - 6 && !find_point(c + 1, end));
+    for (int places = 0; places < 2; places++) {
+        char path[300];
+        snprintf(path, sizeof path, "%s/w.gpx", s_dir);
+        FILE *f = __real_fopen(path, "w");
+        fprintf(f, "<gpx>%*s%s<trk><trkseg>", CHUNK - 7, "", places ? "<wpt lat=\"45\" lon=\"9\"/>" : "");   /* cut by the end of the first piece read */
+        for (int i = 0; i < 300; i++) fprintf(f, "<trkpt lat=\"45.%04d\" lon=\"9\"><ele>%d</ele></trkpt>\n", i, i);
+        fprintf(f, "</trkseg></trk></gpx>");
+        fclose(f);
+        expect("the file is read", route_load("w.gpx", false) == 0 && s_n == 300);
+        expect(places ? "places seen" : "no places", route_has_waypoints() == places);
+    }
+    route_clear();
+    expect("no route, no places", !route_has_waypoints());
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     s_dir = argv[1];
     srand(1);
     float a;
+    reading();
 
     /* out and back on one road, the return 4 m to the side, as tracks are */
     static const pt_t oab[] = { { 0, 0 }, { 2000, 0 }, { 2000, 4 }, { 0, 4 } };

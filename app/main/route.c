@@ -33,6 +33,7 @@ static size_t s_n;
 static char s_name[ROUTE_NAME_MAX];
 static float s_len_m;
 static uint32_t s_gen;
+static bool s_wpt;                     /* its GPX file has places (<wpt>) */
 static int32_t s_min_lat, s_min_lon, s_max_lat, s_max_lon;
 static struct {                        /* where the rider is on it */
     bool valid, sure;                  /* sure: riding along the stretch found, see route_track() */
@@ -81,16 +82,19 @@ typedef struct {
     int32_t last_ele;          /* of the latest point, cm, INT32_MIN = none */
     double len_m;
     int32_t min_lat, min_lon, max_lat, max_lon;
+    bool wpt;                  /* a <wpt> was seen */
     bool has_ele;
     double ele_ref, climb_m, descent_m;
     float min_ele, max_ele;
 } build_t;
 
+/* In float after the differences: the ESP32-S3 works out double in software, and a route has thousands of points. */
 static double haversine_m(double lat1, double lon1, double lat2, double lon2)
 {
-    double dlat = (lat2 - lat1) * M_PI / 180.0, dlon = (lon2 - lon1) * M_PI / 180.0;
-    double a = sin(dlat / 2) * sin(dlat / 2) + cos(lat1 * M_PI / 180.0) * cos(lat2 * M_PI / 180.0) * sin(dlon / 2) * sin(dlon / 2);
-    return 6371000.0 * 2 * atan2(sqrt(a), sqrt(1 - a));
+    float dlat = (float)(lat2 - lat1) * (float)(M_PI / 360), dlon = (float)(lon2 - lon1) * (float)(M_PI / 360);   /* halves, radians */
+    float sa = sinf(dlat), so = sinf(dlon);
+    float a = sa * sa + cosf((float)lat1 * (float)(M_PI / 180)) * cosf((float)lat2 * (float)(M_PI / 180)) * so * so;
+    return 6371000.0f * 2 * atan2f(sqrtf(a), sqrtf(fmaxf(0, 1 - a)));
 }
 
 static void add_point(build_t *b, double lat, double lon)
@@ -147,16 +151,47 @@ static void add_ele(build_t *b, double ele)
     else if (d <= -ELE_HYST_M) { b->descent_m -= d; b->ele_ref = ele; }
 }
 
+/* atof() for the plain numbers of a GPX file; anything else goes to atof(). */
+static double number(const char *s)
+{
+    static const double k_ten[] = { 1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18 };
+    const char *p = s;
+    bool minus = *p == '-', dot = false;
+    if (*p == '-' || *p == '+') p++;
+    int64_t v = 0;
+    int digits = 0, after = 0;
+    for (;; p++) {
+        if (*p == '.' && !dot) { dot = true; continue; }
+        if (*p < '0' || *p > '9') break;
+        if (++digits > 18) return atof(s);
+        v = v * 10 + (*p - '0');
+        after += dot;
+    }
+    if (!digits || *p == 'e' || *p == 'E' || *p == 'x' || *p == 'X') return atof(s);
+    double d = (double)v / k_ten[after];
+    return minus ? -d : d;
+}
+
+/* The next <trkpt or <rtept, NULL without one. One pass: a search for each name would go to the end of the text at every
+ * point for the one that the file does not use. */
+static char *find_point(char *p, char *end)
+{
+    while (end - p >= 6 && (p = memchr(p, '<', end - p - 5)) != NULL) {
+        if (!memcmp(p + 1, "trkpt", 5) || !memcmp(p + 1, "rtept", 5)) return p;
+        p++;
+    }
+    return NULL;
+}
+
 /* Scans the text for <trkpt ...> / <rtept ...> elements: lat/lon
  * attributes and an <ele> child. The unfinished tail is kept for the next
  * chunk (`eof`: nothing more is coming, take what is there). */
 static void scan(build_t *b, char *buf, size_t *len, bool eof)
 {
     char *p = buf, *end = buf + *len;
+    if (!b->wpt) b->wpt = memmem(buf, *len, "<wpt", 4) != NULL;
     for (;;) {
-        char *tag = memmem(p, end - p, "<trkpt", 6);
-        char *tag2 = memmem(p, end - p, "<rtept", 6);
-        if (!tag || (tag2 && tag2 < tag)) tag = tag2;
+        char *tag = find_point(p, end);
         if (!tag) { p = end; break; }
         char *close = memchr(tag, '>', end - tag);
         if (!close) { p = tag; break; }          /* tag continues in the next chunk */
@@ -174,8 +209,8 @@ static void scan(build_t *b, char *buf, size_t *len, bool eof)
         *close = 0;
         char *la = strstr(tag, "lat=\""), *lo = strstr(tag, "lon=\"");
         if (la && lo) {
-            add_point(b, atof(la + 5), atof(lo + 5));
-            if (ele) add_ele(b, atof(ele + 5));
+            add_point(b, number(la + 5), number(lo + 5));
+            if (ele) add_ele(b, number(ele + 5));
         }
         p = next;
     }
@@ -279,6 +314,7 @@ esp_err_t route_load(const char *name, bool reverse)
 {
     route_clear();
     if (!name || !*name) return ESP_OK;
+    int64_t t0 = esp_timer_get_time();
 
     build_t b = { 0 };
     if (!alloc_points(&b, ROUTE_MAX_POINTS, true)) return ESP_ERR_NO_MEM;
@@ -303,12 +339,13 @@ esp_err_t route_load(const char *name, bool reverse)
     lock();
     s_x = b.x; s_y = b.y; s_cum = b.cum; s_ele = b.ele; s_n = b.n;
     s_len_m = (float)b.len_m;
+    s_wpt = b.wpt;
     s_min_lat = b.min_lat; s_min_lon = b.min_lon; s_max_lat = b.max_lat; s_max_lon = b.max_lon;
     strncpy(s_name, name, sizeof s_name - 1);
     s_gen++;
     unlock();
-    ESP_LOGI(TAG, "%s: %u points (1/%u), %.1f km%s", name, (unsigned)s_n, b.stride, s_len_m / 1000,
-             reverse ? ", reversed" : "");
+    ESP_LOGI(TAG, "%s: %u points (1/%u), %.1f km%s, %d ms", name, (unsigned)s_n, b.stride, s_len_m / 1000,
+             reverse ? ", reversed" : "", (int)((esp_timer_get_time() - t0) / 1000));
     return ESP_OK;
 }
 
@@ -440,6 +477,7 @@ void route_clear(void)
     s_prog.valid = s_prog.start = false;
     s_name[0] = 0;
     s_len_m = 0;
+    s_wpt = false;
     s_gen++;
     unlock();
 }
@@ -447,6 +485,7 @@ void route_clear(void)
 bool route_loaded(void) { return s_n > 0; }
 const char *route_name(void) { return s_name; }
 float route_length_m(void) { return s_len_m; }
+bool route_has_waypoints(void) { return s_wpt; }
 uint32_t route_generation(void) { return s_gen; }
 
 size_t route_points(const int32_t **x20, const int32_t **y20)

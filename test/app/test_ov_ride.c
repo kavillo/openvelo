@@ -14,6 +14,8 @@ static ov_track_t track = { .climb_count = 1, .next_point = next_point };
 app_cfg_t *config_get(void) { return &cfg; }
 uint32_t route_generation(void) { return 0; }      /* nothing to load */
 float route_length_m(void) { return 5000; }
+bool route_has_waypoints(void) { return false; }
+int64_t esp_timer_get_time(void) { return 0; }
 bool route_remaining(float *left, float *off) { *left = 4000; *off = off_m; return true; }
 bool route_backwards(void) { return backwards; }
 bool route_behind(void) { return behind; }

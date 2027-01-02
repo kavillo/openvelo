@@ -40,6 +40,7 @@ void route_clear(void);
 bool route_loaded(void);
 const char *route_name(void);
 float route_length_m(void);
+bool route_has_waypoints(void);         /* its GPX file has <wpt> elements: worth reading it again for them */
 uint32_t route_generation(void);          /* bumps on every load / clear */
 
 /* Points of the loaded route (valid while locked). */
